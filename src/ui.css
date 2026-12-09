@@ -70,6 +70,7 @@ th, td { padding: .56rem .45rem; border-bottom: 1px solid var(--line); vertical-
 th:first-child, td:first-child { padding-left: 0; white-space: nowrap; }
 th:last-child, td:last-child { padding-right: 0; }
 .num { text-align: right; white-space: nowrap; }
+.text[data-edit] { color: var(--dark); }
 .cash-balances tbody th { color: var(--ink); font-size: 1rem; font-weight: 500; white-space: normal; }
 .login { display: grid; grid-template-columns: 1.1fr 1fr; gap: 0; max-width: 900px; margin: clamp(2rem, 9vh, 7rem) auto; padding: 0 1.2rem; }
 .welcome { padding: clamp(1.3rem, 4vw, 3rem); color: var(--paper); background: var(--dark); border-radius: 10px 0 0 10px; }

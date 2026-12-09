@@ -60,9 +60,21 @@ assert.equal(blocked.status, 403);
 const created = await request("/api/entries", { method: "POST", data: entry, session: owner.session });
 assert.equal(created.status, 201);
 const { id } = await created.json();
+const estimate = { ...entry, dateBasis: "posted", amount: 25.5, amountEstimated: true, note: "Receipt pending" };
+const change = { previous: entry, updated: estimate };
+assert.equal((await request("/api/entries/" + id, { method: "PATCH", data: change, session: other.session })).status, 409);
+assert.equal((await request("/api/entries/" + id, { method: "PATCH", data: change, session: owner.session })).status, 204);
+assert.equal((await request("/api/entries/" + id, { method: "PATCH", data: change, session: owner.session })).status, 409);
+const estimated = await (await request("/api/dashboard", { session: owner.session })).json();
+assert.deepEqual(estimated.entries[0].entry, estimate);
+assert.deepEqual(estimated.book[0], { account: "Cash USD", currency: "USD", amount: 25.5, includesEstimate: true });
+assert.equal((await request("/api/entries/" + id, {
+  method: "PATCH", data: { previous: estimate, updated: entry }, session: owner.session,
+})).status, 204);
 assert.equal((await request("/api/entries/" + id, { method: "DELETE", session: other.session })).status, 404);
 assert.equal((await (await request("/api/dashboard", { session: other.session })).json()).entries.length, 0);
-assert.equal((await (await request("/api/dashboard", { session: owner.session })).json()).book[0].amount, 25.25);
+assert.deepEqual((await (await request("/api/dashboard", { session: owner.session })).json()).book[0],
+  { account: "Cash USD", currency: "USD", amount: 25.25 });
 const gold = { kind: "gold", description: "Synthetic lot", grams: 10, karat: "24K", purchasedOn: null, recordedOn: "2026-01-02", costUsd: 1000 };
 const quote = { kind: "quote", date: "2026-01-04", karat: "24K", usdPerGram: 80 };
 for (const data of [gold, quote]) {

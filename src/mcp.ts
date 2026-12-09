@@ -39,7 +39,7 @@ export const handleMcp = requireMcpAuth(auth, async (request, claims) => {
       inputSchema: z.object({}),
     }, async () => asText(await usdSypRate()));
     server.registerTool("list_transactions", {
-      description: "Read the authorized account’s most recent transactions, with an optional inclusive date range.",
+      description: "Read the authorized account’s recent transactions by ledger date. Entries can include approximate dates, posting dates, and estimated amounts.",
       annotations: { readOnlyHint: true, openWorldHint: false },
       inputSchema: z.object({ from: z.iso.date().optional(), to: z.iso.date().optional(), limit: z.number().int().min(1).max(100).default(25) }),
     }, async ({ from, to, limit }) => {

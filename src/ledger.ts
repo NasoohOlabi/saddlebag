@@ -11,9 +11,11 @@ const karat = z.enum(["21K", "24K", "22K", "18K"]);
 export const transaction = z.object({
   kind: z.literal("transaction"),
   date,
+  dateBasis: z.enum(["approximate", "posted"]).optional(),
   description: label,
   account: label,
   amount: amount.refine(value => value !== 0),
+  amountEstimated: z.literal(true).optional(),
   currency,
   category: z.enum(["Income", "Expense", "Transfer", "Opening balance", "Adjustment", "Other"]),
   note,
@@ -43,6 +45,7 @@ export const importData = z.object({
 });
 
 export type Entry = z.infer<typeof entry>;
+export type Transaction = z.infer<typeof transaction>;
 export type EntryRecord = { id: string; entry: Entry };
 export type Archive = z.infer<typeof archive>;
 export type GoldPosition = {
@@ -60,7 +63,7 @@ function cents(value: number) {
 export function summarize(records: EntryRecord[]) {
   const balances = new Map<string, Extract<Entry, { kind: "balance" }>>();
   const quotes = new Map<string, Extract<Entry, { kind: "quote" }>>();
-  const book = new Map<string, { account: string; currency: "USD" | "SYP"; amount: number }>();
+  const book = new Map<string, { account: string; currency: "USD" | "SYP"; amount: number; includesEstimate?: true }>();
   const lots: GoldPosition[] = [];
 
   for (const { entry } of records) {
@@ -74,9 +77,12 @@ export function summarize(records: EntryRecord[]) {
     if (entry.kind === "transaction") {
       const denomination = entry.currency === "SYP_OLD" ? "SYP" : entry.currency;
       const key = JSON.stringify([entry.account, denomination]);
-      const previous = book.get(key)?.amount ?? 0;
+      const previous = book.get(key);
       const normalized = entry.currency === "SYP_OLD" ? entry.amount / 100 : entry.amount;
-      book.set(key, { account: entry.account, currency: denomination, amount: previous + normalized });
+      book.set(key, {
+        account: entry.account, currency: denomination, amount: (previous?.amount ?? 0) + normalized,
+        ...(entry.amountEstimated || previous?.includesEstimate ? { includesEstimate: true } : {}),
+      });
     }
   }
   for (const { entry, id } of records) {

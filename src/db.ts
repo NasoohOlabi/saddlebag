@@ -2,7 +2,7 @@ import pg from "pg";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { archive, entry, summarize } from "./ledger.ts";
-import type { Archive, Entry, EntryRecord, importData } from "./ledger.ts";
+import type { Archive, Entry, EntryRecord, Transaction, importData } from "./ledger.ts";
 
 export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
 
@@ -76,6 +76,14 @@ export async function settleIncome(owner: string, id: string, date: string, acco
     )
     WHERE owner=$1 AND id=$2 AND data->>'kind'='pendingIncome'
   `, [owner, id, date, account]);
+  return result.rowCount === 1;
+}
+
+export async function editTransaction(owner: string, id: string, previous: Transaction, updated: Transaction) {
+  const result = await pool.query(
+    "UPDATE ledger_entry SET data=$4 WHERE owner=$1 AND id=$2 AND data=$3::jsonb",
+    [owner, id, previous, updated],
+  );
   return result.rowCount === 1;
 }
 

@@ -1,7 +1,7 @@
 import { createAuthClient } from "better-auth/client";
 import { twoFactorClient } from "better-auth/client/plugins";
 import { oauthProviderClient } from "@better-auth/oauth-provider/client";
-import type { Archive, EntryRecord, GoldPosition, summarize } from "./ledger.ts";
+import type { Archive, EntryRecord, GoldPosition, Transaction, summarize } from "./ledger.ts";
 import type { ExchangeRate } from "./exchange-rate.ts";
 import "./ui.css";
 
@@ -25,8 +25,9 @@ const accountField = '<label>Account<input name="account" list="accounts" maxlen
 const accountList = '<datalist id="accounts"><option>Cash USD</option><option>ShamCash</option><option>Cash SYP</option></datalist>';
 const dateField = (label: string, required = true, value = today()) =>
   '<label>' + label + '<input type="date" name="date" value="' + value + '"' + (required ? " required" : "") + '></label>';
-const amountField = (label: string, required = true) =>
-  '<label>' + label + '<input type="number" step="any" name="amount" inputmode="decimal" max="1000000000000"' + (required ? " required" : "") + "></label>";
+const amountField = (label: string, required = true, value: number | "" = "") =>
+  '<label>' + label + '<input type="number" step="any" name="amount" inputmode="decimal" max="1000000000000" value="' +
+  value + '"' + (required ? " required" : "") + "></label>";
 const formValue = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
 
 function api<T = unknown>(url: string, method?: string, data?: unknown): Promise<T>;
@@ -173,7 +174,8 @@ function accountTable({ balances, book }: Dashboard) {
   const rows = [...accounts].map(([id, account]) => {
     const total = totals.get(id);
     const count = counts.get(id);
-    const ledgerAmount = total ? '<strong>' + money(total.currency, total.amount) + '</strong>' : '—';
+    const ledgerAmount = total ? '<strong>' + (total.includesEstimate ? '<abbr title="Includes estimated amounts">≈</abbr> ' : '') +
+      money(total.currency, total.amount) + '</strong>' : '—';
     const countedAmount = count ? money(count.currency, count.amount) + '<br><small><time datetime="' + count.date + '">' +
       count.date + '</time></small>' : '—';
     return '<tr><th scope="row">' + escape(account) + '</th><td class="num">' + ledgerAmount +
@@ -267,9 +269,15 @@ async function render() {
     '<section class="panel pending"><div class="section-head"><h2>' + escape(entry.description) + '</h2><strong>' + money(entry.currency, entry.amount) +
     '</strong></div><p>' + escape(entry.note || "Enter the date received and the account.") +
     '</p><div class="actions section-sub"><button class="secondary" data-settle="' + id + '">Record payment</button></div></section>').join("");
-  const rows = transactions.map(({ id, entry }) =>
-    '<tr><td>' + entry.date + '</td><td>' + escape(entry.description) + '</td><td>' + escape(entry.account) +
-    '</td><td class="num">' + money(entry.currency, entry.amount) + '</td><td><button class="text" data-delete="' + id + '" aria-label="Delete transaction">Delete</button></td></tr>').join("");
+  const rows = transactions.map(({ id, entry }) => {
+    const dateLabel = entry.dateBasis === "posted" ? "<br><small>Date unknown</small>" :
+      entry.dateBasis === "approximate" ? "<br><small>Approx. date</small>" : "";
+    const amountLabel = entry.amountEstimated ? '<abbr title="Estimated amount">≈</abbr> ' : "";
+    return '<tr><td>' + entry.date + dateLabel + '</td><td>' + escape(entry.description) + '</td><td>' + escape(entry.account) +
+      '</td><td class="num">' + amountLabel + money(entry.currency, entry.amount) +
+      '</td><td><button class="text" data-edit="' + id + '" aria-label="Edit transaction">Edit</button>' +
+      '<button class="text" data-delete="' + id + '" aria-label="Delete transaction">Delete</button></td></tr>';
+  }).join("");
 
   root.innerHTML = '<header class="bar"><div class="bar-inner">' + brand + '<nav aria-label="Account">' +
     '<button class="secondary" data-connections>Connections</button><button class="secondary" data-security>Security</button><button class="secondary" data-logout>Sign out</button>' +
@@ -287,7 +295,12 @@ async function render() {
 
   root.querySelectorAll<HTMLButtonElement>("[data-add]").forEach(button => button.addEventListener("click", () => {
     const kind = button.dataset.add;
-    if (kind === "transaction" || kind === "balance" || kind === "gold" || kind === "quote") addDialog(kind);
+    if (kind === "transaction") transactionDialog();
+    else if (kind === "balance" || kind === "gold" || kind === "quote") addDialog(kind);
+  }));
+  root.querySelectorAll<HTMLButtonElement>("[data-edit]").forEach(button => button.addEventListener("click", () => {
+    const record = transactions.find(row => row.id === button.dataset.edit);
+    if (record) transactionDialog(record);
   }));
   root.querySelectorAll<HTMLButtonElement>("[data-delete]").forEach(button => button.addEventListener("click", () => {
     const id = button.dataset.delete;
@@ -320,16 +333,64 @@ async function render() {
   if (rates) void showExchangeRate(rates);
 }
 
-function addDialog(kind: EntryKind) {
-  const titles = { transaction: "Add transaction", balance: "Count cash", gold: "Add gold purchase", quote: "Add a dealer buyback quote" };
+function transactionDialog(record?: { id: string; entry: Transaction }) {
+  const previous = record?.entry;
+  const options = (values: [string, string][], selected: string) => values.map(([value, name]) =>
+    '<option value="' + value + '"' + (value === selected ? " selected" : "") + '>' + name + '</option>').join("");
+  const categories = ["Expense", "Income", "Transfer", "Adjustment", "Opening balance", "Other"];
+  const currencies: [string, string][] = [["USD", "USD"], ["SYP", "SYP (new)"]];
+  if (previous?.currency === "SYP_OLD") currencies.push(["SYP_OLD", "SYP (old)"]);
+  const box = dialog(previous ? "Edit transaction" : "Add transaction",
+    '<label>Description<input name="description" maxlength="180" required value="' + escape(previous?.description) + '"></label>' +
+    '<div class="pair">' + dateField("Date", false, previous?.date ?? today()) + '<label>Date certainty<select name="dateBasis">' +
+    options([["", "Exact date"], ["approximate", "Approximate date"], ["posted", "Unknown · use posting date"]], previous?.dateBasis ?? "") + '</select></label></div>' +
+    '<div class="pair">' + amountField("Amount", true, previous?.amount) +
+    '<label>Currency<select name="currency">' + options(currencies, previous?.currency ?? "USD") + '</select></label></div>' +
+    '<label><span><input type="checkbox" name="amountEstimated"' + (previous?.amountEstimated ? " checked" : "") + '> Amount is estimated</span></label>' +
+    '<div class="pair"><label>Type<select name="category">' + options(categories.map(name => [name, name]), previous?.category ?? "Expense") +
+    '</select></label><label>Account<input name="account" list="accounts" maxlength="180" required value="' + escape(previous?.account) + '"></label></div>' +
+    '<label>Note<input name="note" maxlength="2000" value="' + escape(previous?.note) + '"></label>',
+    "Save",
+  );
+  const syncDateLabel = () => {
+    const posted = box.querySelector<HTMLSelectElement>('[name="dateBasis"]')?.value === "posted";
+    const dateInput = box.querySelector<HTMLInputElement>('[name="date"]');
+    if (dateInput) {
+      dateInput.required = !posted;
+      const label = dateInput.parentElement?.firstChild;
+      if (label) label.textContent = posted ? "Posting date" : "Date";
+    }
+  };
+  box.querySelector('[name="dateBasis"]')?.addEventListener("change", syncDateLabel);
+  syncDateLabel();
+  bindForm(box, async form => {
+    const value = (key: string) => formValue(form, key);
+    const category = value("category");
+    const inputAmount = Number(value("amount"));
+    let amount = inputAmount;
+    if (!previous || inputAmount !== previous.amount || category !== previous.category) {
+      if (category === "Expense") amount = -Math.abs(amount);
+      if (category === "Income") amount = Math.abs(amount);
+    }
+    const dateBasis = value("dateBasis") || undefined;
+    const updated = {
+      kind: "transaction", date: value("date") || (dateBasis === "posted" ? today() : ""), dateBasis,
+      description: value("description"), amount, amountEstimated: form.has("amountEstimated") || undefined,
+      currency: value("currency"), account: value("account"), category, note: value("note") || undefined,
+    };
+    if (record) await api("/api/entries/" + record.id, "PATCH", { previous, updated });
+    else await api("/api/entries", "POST", updated);
+    await render();
+  });
+}
+
+function addDialog(kind: Exclude<EntryKind, "transaction">) {
+  const titles = { balance: "Count cash", gold: "Add gold purchase", quote: "Add a dealer buyback quote" };
   const currencyField = '<label>Currency<select name="currency">' + currencyOptions + '</select></label>';
   const karatField = '<label>Karat<select name="karat">' + karatOptions + '</select></label>';
   const description = '<label>Description<input name="description" maxlength="180" required></label>';
   const note = '<label>Note<input name="note" maxlength="2000"></label>';
   const fields = {
-    transaction: description + '<div class="pair">' + dateField("Date") +
-      '<label>Type<select name="category"><option>Expense</option><option>Income</option><option>Transfer</option><option>Adjustment</option></select></label></div>' +
-      '<div class="pair">' + amountField("Amount") + currencyField + '</div>' + accountField,
     balance: accountField + '<div class="pair">' + amountField("Counted amount") + currencyField + '</div>' + dateField("Count date"),
     gold: description + '<div class="pair">' + karatField + '<label>Grams<input type="number" name="grams" step="any" min="0.001" required></label></div>' +
       '<div class="pair">' + dateField("Purchase date, if known", false, "") + amountField("Cost in USD, if known", false) + '</div>' +
@@ -342,10 +403,8 @@ function addDialog(kind: EntryKind) {
     const value = (key: string) => formValue(form, key);
     const amount = Number(value("amount"));
     const date = value("date");
-    const category = value("category");
     const base = { kind, date, amount, description: value("description"), account: value("account"), currency: value("currency") };
     const input = {
-      transaction: { ...base, amount: category === "Expense" ? -Math.abs(amount) : category === "Income" ? Math.abs(amount) : amount, category },
       balance: base,
       gold: { ...base, karat: value("karat"), grams: Number(value("grams")), purchasedOn: date || null, recordedOn: today(),
         costUsd: value("amount") ? amount : null, approximate: form.has("approximate"), note: value("note") || undefined },

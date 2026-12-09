@@ -7,9 +7,9 @@ import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
 import { auth, config, initialize, origin } from "./auth.ts";
 import { connectionsFor, revokeMcpConsent } from "./consent.ts";
-import { addEntry, archives, dashboard, deleteEntry, pool, settleIncome } from "./db.ts";
+import { addEntry, archives, dashboard, deleteEntry, editTransaction, pool, settleIncome } from "./db.ts";
 import { usdSypRate } from "./exchange-rate.ts";
-import { entry } from "./ledger.ts";
+import { entry, transaction } from "./ledger.ts";
 import { handleMcp } from "./mcp.ts";
 import { disconnectTelegram, makeTelegramCode, telegramEnabled, telegramLinked, telegramWebhook } from "./telegram.ts";
 
@@ -71,6 +71,16 @@ app.post("/api/entries", async c => {
   const parsed = entry.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "Check the amount, date and account." }, 400);
   return c.json({ id: await addEntry(c.get("session").user.id, parsed.data) }, 201);
+});
+app.patch("/api/entries/:id", async c => {
+  const id = z.uuid().safeParse(c.req.param("id"));
+  const change = z.object({ previous: transaction, updated: transaction }).safeParse(await c.req.json().catch(() => null));
+  if (!id.success || !change.success) return c.json({ error: "Check the amount, date and account." }, 400);
+  const { previous, updated } = change.data;
+  if (!(await editTransaction(c.get("session").user.id, id.data, previous, updated))) {
+    return c.json({ error: "This entry changed or is unavailable. Reload the ledger and try again." }, 409);
+  }
+  return c.body(null, 204);
 });
 app.delete("/api/entries/:id", async c => {
   const id = z.uuid().safeParse(c.req.param("id"));

@@ -80,7 +80,7 @@ export async function telegramWebhook(request: Request) {
   if (text === "/balance") {
     const { balances, book } = await dashboard(owner);
     const counted = balances.map(item => item.account + " · " + format(item.currency, item.amount) + " · " + item.date);
-    const calculated = book.map(item => item.account + " · " + format(item.currency, item.amount));
+    const calculated = book.map(item => item.account + " · " + (item.includesEstimate ? "≈ " : "") + format(item.currency, item.amount));
     const lines = [...(counted.length ? ["Last counted", ...counted] : []), ...(calculated.length ? ["Ledger totals", ...calculated] : [])];
     await reply(chat, (lines.join("\n") || "No balances recorded.").slice(0, 4000));
   } else if (text === "/gold") {
