@@ -1,0 +1,132 @@
+import { serve } from "@hono/node-server";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
+import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { secureHeaders } from "hono/secure-headers";
+import { z } from "zod";
+import { auth, config, initialize, origin } from "./auth.ts";
+import { connectionsFor, revokeMcpConsent } from "./consent.ts";
+import { addEntry, archives, dashboard, deleteEntry, pool, settleIncome } from "./db.ts";
+import { entry } from "./ledger.ts";
+import { handleMcp } from "./mcp.ts";
+import { disconnectTelegram, makeTelegramCode, telegramEnabled, telegramLinked, telegramWebhook } from "./telegram.ts";
+
+type Session = NonNullable<Awaited<ReturnType<typeof auth.api.getSession>>>;
+const app = new Hono<{ Variables: { session: Session } }>();
+app.use("*", secureHeaders({
+  referrerPolicy: "no-referrer",
+  contentSecurityPolicy: {
+    defaultSrc: ["'none'"],
+    scriptSrc: ["'self'"],
+    styleSrc: ["'self'"],
+    connectSrc: ["'self'"],
+    imgSrc: ["'self'", "data:"],
+    fontSrc: ["'self'"],
+    manifestSrc: ["'self'"],
+    workerSrc: ["'self'"],
+    formAction: ["'self'"],
+    baseUri: ["'none'"],
+    frameAncestors: ["'none'"],
+  },
+}));
+app.use("*", bodyLimit({ maxSize: 64 * 1024 }));
+app.use("/api/*", async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  await next();
+});
+app.use("/mcp", async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  const caller = c.req.header("origin");
+  if (caller && caller !== origin) return c.text("Forbidden", 403);
+  await next();
+});
+
+app.get("/health", async c => {
+  await pool.query("SELECT 1");
+  return c.json({ status: "ok" });
+});
+app.on(["GET", "POST"], "/api/auth/*", c => auth.handler(c.req.raw));
+app.get("/.well-known/*", c => auth.handler(c.req.raw));
+app.all("/mcp", c => handleMcp(c.req.raw));
+app.post("/telegram/webhook", c => telegramWebhook(c.req.raw));
+
+app.use("/api/*", async (c, next) => {
+  if (c.req.method !== "GET" && c.req.header("origin") !== origin) return c.json({ error: "Forbidden" }, 403);
+  const session = await auth.api.getSession({ headers: c.req.raw.headers });
+  if (!session) return c.json({ error: "Sign in first." }, 401);
+  c.set("session", session);
+  await next();
+});
+app.get("/api/dashboard", async c => c.json(await dashboard(c.get("session").user.id)));
+app.get("/api/archive", async c => c.json(await archives(c.get("session").user.id)));
+app.get("/api/export", async c => {
+  const id = c.get("session").user.id;
+  c.header("Content-Disposition", 'attachment; filename="saddlebag-export.json"');
+  return c.json({ ledger: await dashboard(id), imports: await archives(id) });
+});
+app.post("/api/entries", async c => {
+  const parsed = entry.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Check the amount, date and account." }, 400);
+  return c.json({ id: await addEntry(c.get("session").user.id, parsed.data) }, 201);
+});
+app.delete("/api/entries/:id", async c => {
+  const id = z.uuid().safeParse(c.req.param("id"));
+  if (!id.success || !(await deleteEntry(c.get("session").user.id, id.data))) return c.json({ error: "Entry not found." }, 404);
+  return c.body(null, 204);
+});
+app.post("/api/entries/:id/settle", async c => {
+  const id = z.uuid().safeParse(c.req.param("id"));
+  const input = z.object({ date: z.iso.date(), account: z.string().trim().min(1).max(180) }).safeParse(await c.req.json().catch(() => null));
+  if (!id.success || !input.success) return c.json({ error: "Enter the date received and the account." }, 400);
+  const { date, account } = input.data;
+  if (!(await settleIncome(c.get("session").user.id, id.data, date, account))) return c.json({ error: "Pending income not found." }, 404);
+  return c.body(null, 204);
+});
+app.get("/api/connections", async c => c.json({
+  telegramEnabled,
+  telegramLinked: telegramEnabled && await telegramLinked(c.get("session").user.id),
+  mcpClients: await connectionsFor(c.get("session").user.id),
+}));
+app.delete("/api/connections/mcp/:id", async c => {
+  const clientId = z.string().min(1).max(2048).safeParse(c.req.param("id"));
+  if (!clientId.success) return c.json({ error: "Unknown MCP client." }, 400);
+  await revokeMcpConsent(c.get("session").user.id, clientId.data);
+  return c.body(null, 204);
+});
+app.post("/api/connections/telegram", async c => {
+  if (!telegramEnabled) return c.json({ error: "Telegram is unavailable." }, 503);
+  const { session, user } = c.get("session");
+  if (Date.now() - session.createdAt.getTime() > 900_000) return c.json({ error: "Sign in again before connecting Telegram." }, 403);
+  return c.json({ url: await makeTelegramCode(user.id) });
+});
+app.delete("/api/connections/telegram", async c => {
+  await disconnectTelegram(c.get("session").user.id);
+  return c.body(null, 204);
+});
+app.post("/api/connections/consent-preview", async c => {
+  const input = z.object({ query: z.string().max(8000) }).safeParse(await c.req.json().catch(() => null));
+  if (!input.success || !(await verifyOAuthQueryParams(input.data.query, config.AUTH_SECRET))) {
+    return c.json({ error: "Start the connection again in your MCP client." }, 400);
+  }
+  const params = new URLSearchParams(input.data.query);
+  const client = await pool.query('SELECT name FROM "oauthClient" WHERE "clientId"=$1', [params.get("client_id")]);
+  return c.json({ name: client.rows[0]?.name || params.get("client_id") });
+});
+
+app.get("/assets/*", serveStatic({ root: "./dist" }));
+for (const path of ["/manifest.webmanifest", "/sw.js", "/icon-192.png", "/icon-512.png", "/mark.svg"]) {
+  app.get(path, serveStatic({ root: "./dist" }));
+}
+app.get("/", serveStatic({ path: "./dist/index.html" }));
+for (const path of ["/sign-in", "/consent", "/activate"]) {
+  app.get(path, serveStatic({ path: "./dist/index.html" }));
+}
+app.onError((_error, c) => {
+  console.error(JSON.stringify({ event: "request_error", method: c.req.method, error: _error.name }));
+  return c.json({ error: "Couldn’t complete that request." }, 500);
+});
+
+await initialize();
+serve({ fetch: app.fetch, hostname: "0.0.0.0", port: config.PORT });
+console.info(JSON.stringify({ event: "saddlebag_ready", port: config.PORT }));

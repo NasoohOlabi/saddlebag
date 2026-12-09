@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "خرج",
+  "short_name": "خرج",
+  "description": "A personal ledger for cash, spending and gold.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f0eee3",
+  "theme_color": "#193a34",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
