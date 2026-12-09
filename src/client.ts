@@ -2,6 +2,7 @@ import { createAuthClient } from "better-auth/client";
 import { twoFactorClient } from "better-auth/client/plugins";
 import { oauthProviderClient } from "@better-auth/oauth-provider/client";
 import type { Archive, EntryRecord, GoldPosition, summarize } from "./ledger.ts";
+import type { ExchangeRate } from "./exchange-rate.ts";
 import "./ui.css";
 
 const mount = document.querySelector<HTMLElement>("#app");
@@ -193,6 +194,46 @@ function goldPosition({ id, lot, quote, valueUsd, changeUsd }: GoldPosition) {
     (lot.note ? '<p class="muted">' + escape(lot.note) + '</p>' : "") + '</article>';
 }
 
+async function showExchangeRate(section: HTMLElement) {
+  try {
+    const { source, quote, stale } = await api<ExchangeRate>("/api/exchange-rate");
+    if (!quote) {
+      section.textContent = "The SP Today rate is unavailable.";
+      return;
+    }
+
+    const checked = new Intl.DateTimeFormat("en", {
+      dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Damascus",
+    }).format(new Date(quote.fetchedAt));
+    section.innerHTML = '<div class="exchange-quotes"><span>Sell 1 USD <strong>' + money("SYP", quote.buySypPerUsd) +
+      '</strong></span><span>Buy 1 USD <strong>' + money("SYP", quote.sellSypPerUsd) + '</strong></span></div>' +
+      '<p class="muted"><a href="' + escape(source) + '" target="_blank" rel="noopener noreferrer">SP Today</a> · General market · New SYP · ' +
+      (stale ? "Saved quote checked " : "Checked ") + escape(checked) + ' Damascus time</p>' +
+      '<details class="section-sub"><summary>Convert an amount</summary><div class="pair section-sub">' +
+      '<label>Direction<select><option value="sell">Sell USD for SYP</option><option value="buy">Buy USD with SYP</option></select></label>' +
+      '<label>Amount to exchange<input type="number" step="any" min="0" max="1000000000000" inputmode="decimal"></label></div>' +
+      '<p class="section-sub"><output aria-live="polite"></output></p></details>';
+
+    const direction = section.querySelector("select");
+    const input = section.querySelector("input");
+    const result = section.querySelector("output");
+    if (!direction || !input || !result) return;
+    const convert = () => {
+      if (!input.value || !input.validity.valid) {
+        result.value = "";
+      } else if (direction.value === "sell") {
+        result.value = "Estimated " + money("SYP", input.valueAsNumber * quote.buySypPerUsd);
+      } else {
+        result.value = "Estimated " + money("USD", input.valueAsNumber / quote.sellSypPerUsd);
+      }
+    };
+    input.addEventListener("input", convert);
+    direction.addEventListener("change", convert);
+  } catch {
+    section.textContent = "The SP Today rate is unavailable.";
+  }
+}
+
 async function render() {
   const session = await auth.getSession();
   if (!session.data) { login(); return; }
@@ -222,7 +263,8 @@ async function render() {
     (book ? '<details class="section-sub"><summary>Ledger totals</summary>' + book + '</details>' : "") +
     '</section><section class="pocket gold"><div class="section-head"><h2>Gold</h2><div class="actions"><button class="secondary" data-add="quote">Add quote</button><button class="secondary" data-add="gold">Add gold</button></div></div>' +
     (data.gold.map(goldPosition).join("") || '<p class="muted">Add a gold purchase to track its resale value.</p>') +
-    '</section></div><section class="panel"><div class="section-head"><h2>Transactions</h2><a href="/api/export">Export data</a></div>' +
+    '</section></div><section class="panel"><div class="section-head"><h2>USD / SYP exchange</h2></div><div id="exchange-rate"><p class="muted">Checking the rate…</p></div></section>' +
+    '<section class="panel"><div class="section-head"><h2>Transactions</h2><a href="/api/export">Export data</a></div>' +
     (rows ? '<div class="scroll"><table><thead><tr><th>Date</th><th>Description</th><th>Account</th><th class="num">Amount</th><th></th></tr></thead><tbody>' +
       rows + '</tbody></table></div>' : '<p class="muted">No transactions yet.</p>') +
     '</section><section class="panel"><details id="archives"><summary>Imported sheets</summary><div id="archive-content"></div></details></section></main>';
@@ -258,6 +300,8 @@ async function render() {
     const content = root.querySelector<HTMLElement>("#archive-content");
     if (details.open && content && !content.childElementCount) void showArchives(content);
   });
+  const rates = root.querySelector<HTMLElement>("#exchange-rate");
+  if (rates) void showExchangeRate(rates);
 }
 
 function addDialog(kind: EntryKind) {

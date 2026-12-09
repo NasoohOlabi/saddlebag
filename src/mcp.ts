@@ -5,6 +5,7 @@ import { z } from "zod";
 import { auth, mcpScope, resource } from "./auth.ts";
 import { activeMcpConsent } from "./consent.ts";
 import { dashboard, ledger } from "./db.ts";
+import { usdSypRate } from "./exchange-rate.ts";
 
 const asText = (value: unknown): CallToolResult => ({
   content: [{ type: "text", text: JSON.stringify(value) }],
@@ -32,6 +33,11 @@ export const handleMcp = requireMcpAuth(auth, async (request, claims) => {
       annotations: { readOnlyHint: true, openWorldHint: false },
       inputSchema: z.object({}),
     }, async () => asText((await dashboard(owner)).gold));
+    server.registerTool("get_exchange_rate", {
+      description: "Read the cached SP Today General USD-to-new-SYP dealer buy and sell rates and when they were fetched.",
+      annotations: { readOnlyHint: true },
+      inputSchema: z.object({}),
+    }, async () => asText(await usdSypRate()));
     server.registerTool("list_transactions", {
       description: "Read the authorized account’s most recent transactions, with an optional inclusive date range.",
       annotations: { readOnlyHint: true, openWorldHint: false },

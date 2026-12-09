@@ -37,6 +37,11 @@ export async function migrateLedger() {
       update_id bigint PRIMARY KEY,
       happened_at timestamptz NOT NULL DEFAULT now()
     );
+    CREATE TABLE IF NOT EXISTS usd_syp_cache (
+      singleton boolean PRIMARY KEY CHECK (singleton),
+      next_fetch_at timestamptz NOT NULL,
+      quote jsonb
+    );
   `);
 }
 

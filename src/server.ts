@@ -8,6 +8,7 @@ import { z } from "zod";
 import { auth, config, initialize, origin } from "./auth.ts";
 import { connectionsFor, revokeMcpConsent } from "./consent.ts";
 import { addEntry, archives, dashboard, deleteEntry, pool, settleIncome } from "./db.ts";
+import { usdSypRate } from "./exchange-rate.ts";
 import { entry } from "./ledger.ts";
 import { handleMcp } from "./mcp.ts";
 import { disconnectTelegram, makeTelegramCode, telegramEnabled, telegramLinked, telegramWebhook } from "./telegram.ts";
@@ -59,6 +60,7 @@ app.use("/api/*", async (c, next) => {
   await next();
 });
 app.get("/api/dashboard", async c => c.json(await dashboard(c.get("session").user.id)));
+app.get("/api/exchange-rate", async c => c.json(await usdSypRate()));
 app.get("/api/archive", async c => c.json(await archives(c.get("session").user.id)));
 app.get("/api/export", async c => {
   const id = c.get("session").user.id;
