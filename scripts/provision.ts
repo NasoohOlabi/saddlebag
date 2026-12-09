@@ -14,7 +14,7 @@ try {
   const auth = makeAuth(async ({ url }) => {
     const token = new URL(url).pathname.split("/").at(-1);
     if (!token || !/^[\w-]+$/.test(token)) throw new Error("Unexpected invitation token");
-    const link = origin + "/activate#" + token;
+    const link = origin + "/activate#" + new URLSearchParams({ token, email });
     await writeFile(setupFile, email + "\n" + link + "\n", { mode: 0o600, flag: "wx" });
   });
   await initialize();

@@ -102,10 +102,11 @@ function showCode(recovery = false) {
   });
 }
 
-function login(signUp = false) {
+function login(signUp = false, setupEmail = "", passwordSet = false) {
   accessPanel(signUp ? "Create an account" : "Sign in",
+    (passwordSet ? '<p role="status">Password set. Sign in with the password you just chose.</p>' : "") +
     (signUp ? '<label>Name<input name="name" maxlength="120" autocomplete="name" required></label>' : "") +
-    '<label>Email<input name="email" type="email" autocomplete="username" required></label>' +
+    '<label>Email<input name="email" type="email" autocomplete="username" value="' + escape(setupEmail) + '" required></label>' +
     passwordField(signUp ? "Password (14 characters or more)" : "Password", signUp ? "new-password" : "current-password"),
     signUp ? "Create account" : "Sign in",
     '<button class="secondary" type="button" id="switch">' + (signUp ? "Sign in" : "Create account") + "</button>",
@@ -122,8 +123,10 @@ function login(signUp = false) {
 }
 
 function activation() {
-  const token = location.hash.slice(1);
-  history.replaceState(null, "", "/activate");
+  const fragment = location.hash.slice(1);
+  const invite = new URLSearchParams(fragment);
+  const token = invite.get("token") ?? fragment;
+  const email = invite.get("email") ?? "";
   if (!/^[\w-]{12,200}$/.test(token)) {
     accessPanel("Open your setup link", "", "Go to sign in");
     bindForm(root, async () => { location.assign("/"); });
@@ -132,8 +135,12 @@ function activation() {
   accessPanel("Set your password", passwordField("New password (14 characters or more)", "new-password"), "Set password");
   bindForm(root, async form => {
     const { error } = await auth.resetPassword({ token, newPassword: String(form.get("password") ?? "") });
-    if (error) throw new Error("This setup link is invalid or has expired.");
-    location.assign("/sign-in");
+    if (error) {
+      if (error.code === "INVALID_TOKEN") throw new Error("This setup link has been used or has expired. If you already set your password, sign in.");
+      throw new Error(error.message || "Couldn’t set your password. Try again.");
+    }
+    history.replaceState(null, "", "/sign-in");
+    login(false, email, true);
   });
 }
 
