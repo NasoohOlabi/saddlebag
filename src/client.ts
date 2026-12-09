@@ -1,6 +1,8 @@
 import { createAuthClient } from "better-auth/client";
 import { twoFactorClient } from "better-auth/client/plugins";
 import { oauthProviderClient } from "@better-auth/oauth-provider/client";
+import { showCashFlow } from "./cash-flow.ts";
+import { escape, money } from "./format.ts";
 import type { Archive, EntryRecord, GoldPosition, Transaction, summarize } from "./ledger.ts";
 import type { ExchangeRate } from "./exchange-rate.ts";
 import "./ui.css";
@@ -9,15 +11,7 @@ const mount = document.querySelector<HTMLElement>("#app");
 if (!mount) throw new Error("Missing application root");
 const root = mount;
 const auth = createAuthClient({ plugins: [oauthProviderClient(), twoFactorClient()] });
-const intl = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Damascus", dateStyle: "short" }).format(new Date());
-const money = (currency: string, value: number) => currency === "USD"
-  ? (value < 0 ? "−" : "") + "$" + intl.format(Math.abs(value))
-  : intl.format(value) + (currency === "SYP_OLD" ? " old SYP" : " SYP");
-const escape = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, character => {
-  const entities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-  return entities[character] ?? character;
-});
 const brand = '<a class="brand" href="/" aria-label="خرج home"><img src="/mark.svg" alt=""><span lang="ar">خرج</span></a>';
 const currencyOptions = '<option value="USD">USD</option><option value="SYP">SYP (new)</option>';
 const karatOptions = '<option>21K</option><option>24K</option><option>22K</option><option>18K</option>';
@@ -287,7 +281,8 @@ async function render() {
     accountTable(data) +
     '</section><section class="pocket gold"><div class="section-head"><h2>Gold</h2><div class="actions"><button class="secondary" data-add="quote">Add quote</button><button class="secondary" data-add="gold">Add gold</button></div></div>' +
     (data.gold.map(goldPosition).join("") || '<p class="muted">Add a gold purchase to track its resale value.</p>') +
-    '</section></div><section class="panel"><div class="section-head"><h2>USD / SYP exchange</h2></div><div id="exchange-rate"><p class="muted">Checking the rate…</p></div></section>' +
+    '</section></div><section class="panel" id="cash-flow" aria-labelledby="cash-flow-title"></section>' +
+    '<section class="panel"><div class="section-head"><h2>USD / SYP exchange</h2></div><div id="exchange-rate"><p class="muted">Checking the rate…</p></div></section>' +
     '<section class="panel"><div class="section-head"><h2>Transactions</h2><a href="/api/export">Export data</a></div>' +
     (rows ? '<div class="scroll"><table><thead><tr><th>Date</th><th>Description</th><th>Account</th><th class="num">Amount</th><th></th></tr></thead><tbody>' +
       rows + '</tbody></table></div>' : '<p class="muted">No transactions yet.</p>') +
@@ -329,6 +324,8 @@ async function render() {
     const content = root.querySelector<HTMLElement>("#archive-content");
     if (details.open && content && !content.childElementCount) void showArchives(content);
   });
+  const cashFlow = root.querySelector<HTMLElement>("#cash-flow");
+  if (cashFlow) showCashFlow(cashFlow, transactions.map(({ entry }) => entry), today().slice(0, 7));
   const rates = root.querySelector<HTMLElement>("#exchange-rate");
   if (rates) void showExchangeRate(rates);
 }

@@ -34,6 +34,8 @@ Cash and accounts shows the ledger balance and the last dated count for each acc
 
 Transactions can use an exact date, an approximate date, or a posting date when the payment date is unknown. Estimated amounts are marked in Transactions and in any ledger balance that includes them. Edit the existing transaction when you confirm the details. Transaction date filters use the date shown in the ledger.
 
+Cash flow shows six months of money in and money out and breaks down the ending month’s money out by account. It uses signed income and expense entries and the dates shown in Transactions. Choose USD or new SYP. Old SYP is converted at 100:1, and totals with estimated amounts are marked with ≈.
+
 The dashboard converter and the MCP exchange-rate tool share SP Today’s General USD/new SYP buy and sell quotes. The server fetches the public page on demand, at most once every 12 hours across accounts and service replicas. PostgreSQL keeps the last valid quote, even when a refresh fails. The date shown is when خرج fetched the quote. Conversions are estimates.
 
 Gold valuation uses the latest dated dealer buyback quote saved for the lot’s karat. The app multiplies weight by the USD price per gram and subtracts the documented USD purchase cost. Missing purchase dates or costs stay unknown. Resale values are estimates. Update the quote when you obtain a newer one.
