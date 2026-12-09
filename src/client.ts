@@ -163,6 +163,27 @@ async function consent() {
 type Dashboard = { entries: EntryRecord[] } & ReturnType<typeof summarize>;
 type EntryKind = "transaction" | "balance" | "gold" | "quote";
 
+function accountTable({ balances, book }: Dashboard) {
+  const key = ({ account, currency }: { account: string; currency: string }) => JSON.stringify([account, currency]);
+  const counts = new Map(balances.map(balance => [key(balance), balance]));
+  const totals = new Map(book.map(balance => [key(balance), balance]));
+  const accounts = new Map([...balances, ...book].map(balance => [key(balance), balance.account]));
+  if (!accounts.size) return '<p class="muted">Add a transaction or record a cash count.</p>';
+
+  const rows = [...accounts].map(([id, account]) => {
+    const total = totals.get(id);
+    const count = counts.get(id);
+    const ledgerAmount = total ? '<strong>' + money(total.currency, total.amount) + '</strong>' : '—';
+    const countedAmount = count ? money(count.currency, count.amount) + '<br><small><time datetime="' + count.date + '">' +
+      count.date + '</time></small>' : '—';
+    return '<tr><th scope="row">' + escape(account) + '</th><td class="num">' + ledgerAmount +
+      '</td><td class="num">' + countedAmount + '</td></tr>';
+  }).join("");
+  return '<div class="scroll"><table class="cash-balances"><thead><tr><th scope="col">Account</th>' +
+    '<th scope="col" class="num">Ledger balance</th><th scope="col" class="num">Last count</th></tr></thead><tbody>' +
+    rows + '</tbody></table></div>';
+}
+
 function dialog(title: string, contents: string, button = "") {
   root.querySelector("dialog")?.remove();
   const box = document.createElement("dialog");
@@ -242,10 +263,6 @@ async function render() {
   const transactions = data.entries.flatMap(({ id, entry }) => entry.kind === "transaction" ? [{ id, entry }] : [])
     .sort((a, b) => b.entry.date.localeCompare(a.entry.date));
   const pending = data.entries.flatMap(({ id, entry }) => entry.kind === "pendingIncome" ? [{ id, entry }] : []);
-  const counts = data.balances.map(item =>
-    '<div class="account"><div>' + escape(item.account) + '<small>Counted ' + item.date + '</small></div><strong>' + money(item.currency, item.amount) + '</strong></div>').join("");
-  const book = data.book.map(item =>
-    '<div class="account"><span>' + escape(item.account) + '</span><strong>' + money(item.currency, item.amount) + '</strong></div>').join("");
   const inbox = pending.map(({ id, entry }) =>
     '<section class="panel pending"><div class="section-head"><h2>' + escape(entry.description) + '</h2><strong>' + money(entry.currency, entry.amount) +
     '</strong></div><p>' + escape(entry.note || "Enter the date received and the account.") +
@@ -259,8 +276,7 @@ async function render() {
     '</nav></div></header><main class="wrap"><div class="intro"><div><h1>Your ledger</h1><p>Cash, spending and gold.</p></div><button data-add="transaction">Add transaction</button></div>' +
     accountList + inbox + '<div class="pockets"><section class="pocket"><div class="section-head"><h2>Cash and accounts</h2>' +
     '<button class="secondary" data-add="balance">Count cash</button></div>' +
-    (counts || '<p class="muted">Record a balance to compare it with your ledger totals.</p>') +
-    (book ? '<details class="section-sub"><summary>Ledger totals</summary>' + book + '</details>' : "") +
+    accountTable(data) +
     '</section><section class="pocket gold"><div class="section-head"><h2>Gold</h2><div class="actions"><button class="secondary" data-add="quote">Add quote</button><button class="secondary" data-add="gold">Add gold</button></div></div>' +
     (data.gold.map(goldPosition).join("") || '<p class="muted">Add a gold purchase to track its resale value.</p>') +
     '</section></div><section class="panel"><div class="section-head"><h2>USD / SYP exchange</h2></div><div id="exchange-rate"><p class="muted">Checking the rate…</p></div></section>' +

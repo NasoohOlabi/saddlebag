@@ -30,7 +30,7 @@ Use a canonical HTTPS origin in production. Registrations are open by default. A
 
 ## Ledger rules
 
-Cash counts establish what was on hand on a date. The transaction totals follow the recorded entries. Old SYP is converted to new SYP at 100:1 for totals, while original amounts stay in the transaction history. A pending payment becomes income once its receipt date and receiving account are entered.
+Cash and accounts shows the ledger balance and the last dated count for each account side by side. The ledger balance follows the recorded transactions. Record a fresh count when you check what is on hand. Old SYP is converted to new SYP at 100:1 for totals, while original amounts stay in the transaction history. A pending payment becomes income once its receipt date and receiving account are entered.
 
 The dashboard converter and the MCP exchange-rate tool share SP Today’s General USD/new SYP buy and sell quotes. The server fetches the public page on demand, at most once every 12 hours across accounts and service replicas. PostgreSQL keeps the last valid quote, even when a refresh fails. The date shown is when خرج fetched the quote. Conversions are estimates.
 
