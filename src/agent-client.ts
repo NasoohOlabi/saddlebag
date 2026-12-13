@@ -1,3 +1,5 @@
+import { ArrowUp, ArrowUpRight, MessagesSquare, Mic, Paperclip, Settings2, Square, Trash2 } from "lucide";
+import { icon } from "./navigation.ts";
 import { attachmentLimit, attachmentType, mediaAccept } from "./agent-media.ts";
 import { efforts, models, supportsEffort } from "./agent-models.ts";
 import { escape, money } from "./format.ts";
@@ -10,8 +12,9 @@ type Dialog = (title: string, contents: string, button?: string) => HTMLDialogEl
 type BindForm = (container: ParentNode, onSubmit: (data: FormData) => Promise<void>) => void;
 type ChatEvent = { type: "progress" | "error"; message: string } | { type: "done"; state: AgentView };
 
+const billing = "https://platform.openai.com/settings/organization/billing/overview";
 const suggestions = [
-  "Did I record my November salary?",
+  "Did I record my latest salary?",
   "Compare my last counts and ledger balances",
   "How much am I up or down on my last gold purchase?",
 ];
@@ -57,12 +60,12 @@ function costDetails(cost: ChatMessage["cost"]) {
     '</summary><small>' + escape(counts.join(" · ")) + (cost.partial ? ". Some usage was unavailable." : "") + "</small></details>";
 }
 
-function messageHTML(message: ChatMessage, index: number) {
+function messageHTML(message: ChatMessage, index: number, assistant: string) {
   if (message.role === "status") return '<p class="agent-ledger-status">' + escape(message.text) + "</p>";
   const attachment = message.attachment;
   const media = attachment ? '<div class="agent-message-file">' + (attachment.kind === "image" ? "Image" : "Audio") + " · " + escape(attachment.name) + "</div>" : "";
   const transcript = attachment?.transcript ? '<details class="agent-transcript"><summary>Transcript</summary><p dir="auto">' + escape(attachment.transcript) + "</p></details>" : "";
-  return '<article class="agent-message ' + message.role + '"><span class="agent-speaker">' + (message.role === "user" ? "You" : "Saddlebag") +
+  return '<article class="agent-message ' + message.role + '"><span class="agent-speaker">' + (message.role === "user" ? "You" : assistant) +
     "</span>" + media + (message.text ? '<p class="agent-message-text" dir="auto">' + escape(message.text) + "</p>" : "") + transcript +
     (message.role === "assistant" ? costDetails(message.cost) + '<div class="agent-message-actions"><button type="button" class="secondary" data-copy="' + index +
       '">Copy</button>' + ("speechSynthesis" in window ? '<button type="button" class="secondary" data-speak="' + index + '">Read aloud</button>' : "") + "</div>" : "") +
@@ -97,7 +100,7 @@ async function streamReply(form: FormData, signal: AbortSignal, progress: (text:
   throw new Error("The connection dropped before the agent replied. Try again.");
 }
 
-export async function showAgent(root: HTMLElement, brand: string, api: API, dialog: Dialog, bindForm: BindForm) {
+export async function showAgent(root: HTMLElement, api: API, dialog: Dialog, bindForm: BindForm) {
   let state = await api<AgentView>("/api/agent");
   let attachment: File | undefined;
   let previewUrl = "";
@@ -108,23 +111,25 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
   let reviewing = false;
   let savingChoice = false;
 
-  root.innerHTML = '<div class="agent-frame"><header class="bar"><div class="bar-inner">' + brand +
-    '<nav aria-label="Agent"><button type="button" class="secondary" data-credit></button><a class="button secondary" href="/">Ledger</a>' +
-    (state.managed ? "" : '<button type="button" class="secondary" data-settings>Settings</button>') + '</nav>' +
-    '</div></header><main class="agent-main"><div class="agent-heading"><h1>' + (state.managed ? "Ron" : "Agent") + '</h1>' +
-    '<div class="agent-choice"><select aria-label="Model" title="Model" data-model>' +
-    Object.entries(models).map(([id, label]) => '<option value="' + id + '">' + label + '</option>').join("") +
-    '</select><select aria-label="Reasoning effort" title="Reasoning effort" data-effort></select></div>' +
-    '<button type="button" class="secondary" data-clear aria-label="Clear chat">Clear<span> chat</span></button></div>' +
+  const assistant = state.managed ? "Ron" : "Agent";
+  root.innerHTML = '<div class="agent-frame"><header class="agent-heading"><h1>' + assistant + '</h1>' +
+    '<a href="' + billing + '" target="_blank" rel="noopener noreferrer">OpenAI balance ' + icon(ArrowUpRight) + '</a>' +
+    '<button type="button" class="secondary" data-credit>Usage</button>' +
+    (state.managed ? "" : '<button type="button" class="text" aria-label="Agent settings" title="Agent settings" data-settings>' + icon(Settings2) + '</button>') +
+    '<button type="button" class="text" data-clear aria-label="Clear chat" title="Clear chat">' + icon(Trash2) + '</button></header>' +
+    '<main class="agent-main">' +
     '<div class="agent-timeline"><div class="agent-content"><div class="agent-messages" role="log" aria-label="Conversation"></div>' +
     '<div class="agent-review"></div></div></div><div class="agent-bottom"><p class="agent-feedback" role="status"></p>' +
     '<form class="agent-composer" aria-label="Send a message"><div class="agent-preview" hidden></div>' +
-    '<label class="sr-only" for="agent-prompt">Message</label><textarea id="agent-prompt" name="text" rows="2" dir="auto" maxlength="8000" placeholder="Message Saddlebag"></textarea>' +
+    '<label class="sr-only" for="agent-prompt">Message</label><textarea id="agent-prompt" name="text" rows="2" dir="auto" maxlength="8000" placeholder="Message ' + assistant + '"></textarea>' +
     '<div class="agent-controls"><div class="agent-media"><input type="file" id="agent-file" accept="' + mediaAccept + '" hidden>' +
-    '<button type="button" class="secondary" data-attach><span aria-hidden="true">＋</span> Attach</button>' +
-    '<button type="button" class="secondary" data-record>Record voice</button></div>' +
-    '<div class="agent-media"><button type="button" class="secondary" data-stop hidden>Stop reply</button>' +
-    '<button type="submit" data-send>Send <span aria-hidden="true">↑</span></button></div></div></form>' +
+    '<button type="button" class="text" aria-label="Attach" title="Attach image or audio" data-attach>' + icon(Paperclip) + '</button>' +
+    '<button type="button" class="text" data-record></button></div>' +
+    '<div class="agent-choice"><select aria-label="Model" title="Model" data-model>' +
+    Object.entries(models).map(([id, label]) => '<option value="' + id + '">' + label + '</option>').join("") +
+    '</select><select aria-label="Reasoning effort" title="Reasoning effort" data-effort></select></div>' +
+    '<button type="button" aria-label="Stop reply" title="Stop reply" data-stop hidden>' + icon(Square) + '</button>' +
+    '<button type="submit" aria-label="Send" title="Send" data-send>' + icon(ArrowUp) + '</button></div></form>' +
     '<div class="agent-connect" hidden><button type="button" data-connect>Connect OpenAI</button><small>Your key is stored encrypted. Chat and attachments are sent to OpenAI.</small></div>' +
     (state.managed ? '<small>OpenAI receives your messages, attachments and relevant ledger data.</small>' : "") +
     '</div></main></div>';
@@ -155,11 +160,13 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
     const settingsButton = root.querySelector<HTMLButtonElement>("[data-settings]");
     if (settingsButton) settingsButton.disabled = unavailable;
     root.querySelector<HTMLButtonElement>("[data-connect]")!.disabled = unavailable;
+    send.hidden = Boolean(sending);
     send.disabled = unavailable || (!prompt.value.trim() && !attachment);
     attach.disabled = unavailable;
     prompt.readOnly = Boolean(sending || reviewing);
     record.disabled = Boolean(sending || requestingMic || reviewing);
-    record.textContent = recording ? "Stop recording" : "Record voice";
+    record.ariaLabel = record.title = recording ? "Stop recording" : "Record voice";
+    record.innerHTML = icon(recording ? Square : Mic);
     record.setAttribute("aria-pressed", String(Boolean(recording)));
     stop.hidden = !sending;
     clear.disabled = unavailable || !state.messages.length;
@@ -224,11 +231,11 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
   model.addEventListener("change", saveChoice);
   effort.addEventListener("change", saveChoice);
 
-  function creditLabel() {
-    if (!state.credit) return "API credit";
+  function estimate() {
+    if (!state.credit) return "";
     const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Damascus", dateStyle: "short" }).format(new Date());
-    if (state.credit.expires && today >= state.credit.expires) return "Refresh API credit";
-    return "Est. " + price(Math.max(0, state.credit.amount - state.spent)) + " left";
+    if (state.credit.expires && today >= state.credit.expires) return "<p>The saved credit has expired.</p>";
+    return "<p>Estimated credit left · <strong>" + price(Math.max(0, state.credit.amount - state.spent)) + "</strong></p>";
   }
 
   creditButton.addEventListener("click", () => {
@@ -236,11 +243,11 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
     const snapshot = credit ? '<p>Starting credit of ' + price(credit.amount) + " recorded on " +
       escape(new Date(credit.recorded).toLocaleDateString("en-US", { timeZone: "Asia/Damascus", dateStyle: "medium" })) +
       (credit.expires ? " · expires " + escape(credit.expires) : "") + ".</p>" : "";
-    const box = dialog("OpenAI credit",
-      snapshot + '<p>Tracked Saddlebag usage · <strong>' + price(spent) + "</strong></p>" +
+    const box = dialog("Saddlebag usage",
+      estimate() + snapshot + '<p>Estimated spend · <strong>' + price(spent) + "</strong></p>" +
       (partial ? "<p>Some usage was unavailable. The estimate may be high.</p>" : "") +
       '<p class="muted">Estimates use standard rates for new messages in Saddlebag and linked Telegram chats. Other apps, earlier usage and credit changes can affect your balance.</p>' +
-      '<a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noopener noreferrer">Check OpenAI Billing ↗</a>' +
+      '<a href="' + billing + '" target="_blank" rel="noopener noreferrer">Check OpenAI Billing ↗</a>' +
       '<label>Current API credit (USD)<input name="amount" type="number" inputmode="decimal" step="any" min="0" max="100000000" required></label>' +
       '<label>Expiration date (optional)<input name="expires" type="date"></label>' +
       '<small>Saving starts a new estimate from this amount.</small>', "Update estimate");
@@ -254,13 +261,12 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
   });
 
   function draw(scroll = true) {
-    creditButton.textContent = creditLabel();
     creditButton.hidden = !state.connected;
     showChoice();
     form.hidden = !state.connected;
     connect.hidden = state.connected;
-    messages.innerHTML = state.messages.length ? state.messages.map(messageHTML).join("") :
-      '<div class="agent-empty"><h2>What would you like to check?</h2>' +
+    messages.innerHTML = state.messages.length ? state.messages.map((message, index) => messageHTML(message, index, assistant)).join("") :
+      '<div class="agent-empty">' + icon(MessagesSquare) + '<h2>What would you like to check?</h2>' +
       (state.connected ? '<div class="agent-suggestions">' + suggestions.map((text, index) =>
         '<button type="button" class="secondary" data-suggestion="' + index + '">' + escape(text) + "</button>").join("") + "</div>" :
         "<p>Connect an OpenAI key to ask about your ledger, attach a receipt or send a voice message.</p>") + "</div>";
@@ -432,7 +438,7 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
       } } : {}),
     };
     if (!state.messages.length) messages.replaceChildren();
-    messages.insertAdjacentHTML("beforeend", messageHTML(optimistic, state.messages.length));
+    messages.insertAdjacentHTML("beforeend", messageHTML(optimistic, state.messages.length, assistant));
     timeline.scrollTop = timeline.scrollHeight;
     sending = new AbortController();
     prompt.value = "";

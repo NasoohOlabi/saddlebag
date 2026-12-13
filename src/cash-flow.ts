@@ -42,8 +42,8 @@ function amountLabel(currency: Currency, total: Total) {
   return (total.estimated ? '<abbr title="Includes estimated amounts">≈</abbr> ' : "") + money(currency, total.amount);
 }
 
-function bar(amount: number, max: number, outgoing = false) {
-  return '<meter class="flow-bar' + (outgoing ? ' flow-outgoing' : '') + '" aria-hidden="true" max="' + max + '" value="' + amount + '"></meter>';
+function bar(amount: number, max: number) {
+  return '<meter class="flow-bar" aria-hidden="true" max="' + max + '" value="' + amount + '"></meter>';
 }
 
 function charts(months: Map<string, Month>, { currency, month }: Selection) {
@@ -60,22 +60,35 @@ function charts(months: Map<string, Month>, { currency, month }: Selection) {
   const sypNote = currency === "SYP" ? " Old SYP is converted to new SYP at 100:1." : "";
   if (!max) return '<p class="muted">No income or expenses in ' + currency + ' for this period.</p>';
 
-  const rows = history.map(({ label, totals: { incoming, outgoing } }) =>
-    '<tr><th scope="row">' + label + '</th><td>' + amountLabel(currency, incoming) + bar(incoming.amount, max) +
-    '</td><td>' + amountLabel(currency, outgoing) + bar(outgoing.amount, max, true) + '</td></tr>').join("");
   const selected = months.get(month);
+  const columns = history.map(({ label, totals: { incoming, outgoing } }) => {
+    const heightIn = 100 * incoming.amount / max;
+    const heightOut = 100 * outgoing.amount / max;
+    return '<div><svg viewBox="0 0 42 100" preserveAspectRatio="none">' +
+      '<rect width="19" y="' + (100 - heightIn) + '" height="' + heightIn + '" rx="3" />' +
+      '<rect x="23" width="19" y="' + (100 - heightOut) + '" height="' + heightOut + '" rx="3" /></svg>' +
+      label.slice(0, 3) + '</div>';
+  }).join("");
+  const rows = history.map(({ label, totals: { incoming, outgoing } }) =>
+    '<tr><th scope="row">' + label + '</th><td>' + amountLabel(currency, incoming) +
+    '</td><td>' + amountLabel(currency, outgoing) + '</td></tr>').join("");
+  const totals = selected ?? emptyMonth();
   const accounts = selected ? [...selected.accounts].sort(([left, a], [right, b]) =>
     b.amount - a.amount || left.localeCompare(right)).map(([account, total]) =>
     '<li><div class="flow-account"><span>' + escape(account) + '</span><strong>' + amountLabel(currency, total) +
-    '</strong></div>' + bar(total.amount, selected.outgoing.amount, true) +
+    '</strong></div>' + bar(total.amount, selected.outgoing.amount) +
     '<small>' + percent.format(total.amount / selected.outgoing.amount) + ' of money out</small></li>').join("") : "";
 
-  return '<div class="flow-grid"><section><h3 id="monthly-flow-title">Monthly cash flow</h3>' +
+  return '<div class="flow-grid"><section>' +
+    '<div class="legend"><div>Money in<strong>' + amountLabel(currency, totals.incoming) + '</strong></div>' +
+    '<div>Money out<strong>' + amountLabel(currency, totals.outgoing) + '</strong></div></div>' +
+    '<div class="columns" aria-hidden="true">' + columns + '</div>' +
+    '<details><summary id="monthly-flow-title">Monthly totals</summary>' +
     '<table class="flow-table" aria-labelledby="monthly-flow-title"><thead><tr><th scope="col">Month</th>' +
-    '<th scope="col">Money in</th><th scope="col">Money out</th></tr></thead><tbody>' + rows + '</tbody></table></section>' +
+    '<th scope="col">Money in</th><th scope="col">Money out</th></tr></thead><tbody>' + rows + '</tbody></table></details></section>' +
     '<section><h3>Money out by account</h3><p class="muted flow-month">' + monthLabel(month) + '</p>' +
     (accounts ? '<ul class="flow-accounts">' + accounts + '</ul>' : '<p class="muted">No money out this month.</p>') +
-    '</section></div><p class="muted flow-note">Uses income and expense entries and the dates shown in Transactions.' + sypNote + '</p>';
+    '</section></div><p class="muted flow-note">Includes income and expenses only.' + sypNote + '</p>';
 }
 
 export function showCashFlow(section: HTMLElement, transactions: Transaction[], currentMonth: string) {
@@ -92,8 +105,8 @@ export function showCashFlow(section: HTMLElement, transactions: Transaction[], 
   const months = [...new Set([currentMonth, initial.month, ...activeMonths])].sort().reverse();
   const options = months.map(month => '<option value="' + month + '">' + monthLabel(month) + '</option>').join("");
   section.innerHTML = '<div class="section-head flow-head">' + title + '<div class="flow-filters">' +
-    '<label>Currency<select name="flow-currency"><option value="USD">USD</option><option value="SYP">SYP (new)</option></select></label>' +
-    '<label>Ending month<select name="flow-month">' + options + '</select></label></div></div><div class="flow-charts"></div>';
+    '<label><select aria-label="Currency" name="flow-currency"><option value="USD">USD</option><option value="SYP">SYP (new)</option></select></label>' +
+    '<label><select aria-label="Ending month" name="flow-month">' + options + '</select></label></div></div><div class="flow-charts"></div>';
 
   const currencyInput = section.querySelector<HTMLSelectElement>('[name="flow-currency"]');
   const monthInput = section.querySelector<HTMLSelectElement>('[name="flow-month"]');

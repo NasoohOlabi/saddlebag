@@ -1,3 +1,4 @@
+import { pages } from "./routes.ts";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
@@ -180,8 +181,7 @@ app.get("/assets/*", serveStatic({ root: "./dist" }));
 for (const path of ["/manifest.webmanifest", "/sw.js", "/icon-192.png", "/icon-512.png", "/mark.svg"]) {
   app.get(path, serveStatic({ root: "./dist" }));
 }
-app.get("/", serveStatic({ path: "./dist/index.html" }));
-for (const path of ["/sign-in", "/consent", "/activate", "/agent"]) {
+for (const path of ["/sign-in", "/consent", "/activate", ...Object.keys(pages)]) {
   app.get(path, serveStatic({ path: "./dist/index.html" }));
 }
 app.onError((_error, c) => {
