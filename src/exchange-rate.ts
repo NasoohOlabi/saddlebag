@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { pool } from "./db.ts";
+import { inTransaction, pool } from "./db.ts";
 
 const source = "https://sp-today.com/en";
 const refreshHours = 12;
@@ -75,4 +75,49 @@ export async function usdSypRate(fetchPage = fetch): Promise<ExchangeRate> {
   if (cached && cached.next_fetch_at.getTime() > Date.now()) return view(quote);
   refreshing = refresh(quote, fetchPage).finally(() => { refreshing = undefined; });
   return refreshing;
+}
+
+export function parseSpTodayClosingRate(html: string) {
+  const text = html.replace(/<[^>]*>/g, " ").replace(/&middot;|&#183;/g, "·").replace(/\s+/g, " ");
+  const match = /General\s*·\s*closing rate\s*·\s*SYP \(new\).{0,180}?\bBuy\s+([\d,.]+)\s+([\d,]+)\s+old\s+Sell\s+([\d,.]+)\s+([\d,]+)\s+old\b/i.exec(text);
+  if (!match) throw new Error("SP Today did not publish a readable closing rate");
+  const [buySypPerUsd, oldBuy, sellSypPerUsd, oldSell] = match.slice(1).map(value => Number(value.replaceAll(",", "")));
+  if (Math.round(buySypPerUsd * 100) !== oldBuy || Math.round(sellSypPerUsd * 100) !== oldSell) {
+    throw new Error("SP Today closing rate denominations did not match");
+  }
+  return quoteSchema.parse({ buySypPerUsd, sellSypPerUsd, fetchedAt: new Date().toISOString() });
+}
+
+export async function usdSypClosingRate(day: string, fetchPage = fetch) {
+  const url = source + "/archive/" + z.iso.date().parse(day);
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Damascus", dateStyle: "short" }).format(new Date());
+  if (day >= today) return { date: day, source: url, quote: null, status: "No prior-day closing rate. Use the current quote for today." };
+  const cached = await pool.query<{ quote: unknown }>("SELECT quote FROM usd_syp_archive_cache WHERE day=$1", [day]);
+  const existing = quoteSchema.nullable().parse(cached.rows[0]?.quote ?? null);
+  if (existing) return { date: day, source: url, quote: existing };
+  // Serialize archive claims across replicas while leaving the network request outside the transaction.
+  const claimed = await inTransaction(async connection => {
+    await connection.query("SELECT pg_advisory_xact_lock(17177, 1)");
+    const recent = await connection.query("SELECT 1 FROM usd_syp_archive_cache WHERE retry_after > now()+interval '23 hours 59 minutes 45 seconds' LIMIT 1");
+    if (recent.rowCount) return false;
+    const result = await connection.query(`
+      INSERT INTO usd_syp_archive_cache (day,retry_after) VALUES ($1,now()+interval '24 hours')
+      ON CONFLICT (day) DO UPDATE SET retry_after=excluded.retry_after
+      WHERE usd_syp_archive_cache.quote IS NULL AND usd_syp_archive_cache.retry_after <= now()
+      RETURNING day
+    `, [day]);
+    return Boolean(result.rowCount);
+  });
+  if (!claimed) return { date: day, source: url, quote: null, status: "No cached closing rate. Check the source or try again later." };
+  try {
+    const result = await fetchPage(url, {
+      headers: { Accept: "text/html", "User-Agent": "Saddlebag/0.1" }, redirect: "error", signal: AbortSignal.timeout(8000),
+    });
+    if (!result.ok) throw new Error("SP Today returned an HTTP error");
+    const quote = parseSpTodayClosingRate(await result.text());
+    await pool.query("UPDATE usd_syp_archive_cache SET quote=$2 WHERE day=$1", [day, quote]);
+    return { date: day, source: url, quote };
+  } catch {
+    return { date: day, source: url, quote: null, status: "Closing rate unavailable for this date." };
+  }
 }

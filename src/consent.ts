@@ -2,10 +2,10 @@ import { z } from "zod";
 import { mcpScope } from "./auth.ts";
 import { pool } from "./db.ts";
 
-export async function activeMcpConsent(owner: string, clientId: string) {
+export async function activeMcpConsent(owner: string, clientId: string, scope = mcpScope) {
   const result = await pool.query(`
     SELECT 1 FROM "oauthConsent" WHERE "userId"=$1 AND "clientId"=$2 AND scopes ? $3
-  `, [owner, clientId, mcpScope]);
+  `, [owner, clientId, scope]);
   return Boolean(result.rowCount);
 }
 

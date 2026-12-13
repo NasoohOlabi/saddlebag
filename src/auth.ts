@@ -18,6 +18,7 @@ export const config = z.object({
 export const origin = new URL(config.APP_URL).origin;
 export const resource = origin + "/mcp";
 export const mcpScope = "ledger:read";
+export const historyScope = "ledger:history";
 const secure = origin.startsWith("https:");
 if (!secure && !["localhost", "127.0.0.1"].includes(new URL(origin).hostname)) {
   throw new Error("APP_URL must use HTTPS");
@@ -62,8 +63,9 @@ export function makeAuth(sendResetPassword?: (message: { url: string }) => Promi
         resource,
         loginPage: "/sign-in",
         consentPage: "/consent",
-        scopes: ["openid", "profile", "offline_access", mcpScope],
+        scopes: ["openid", "profile", "offline_access", mcpScope, historyScope],
         clientRegistrationDefaultScopes: ["openid", "profile", "offline_access", mcpScope],
+        clientRegistrationAllowedScopes: [historyScope],
         allowDynamicClientRegistration: true,
         allowUnauthenticatedClientRegistration: true,
         clientRegistrationDefaultApplicationType: "infer",

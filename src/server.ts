@@ -4,13 +4,17 @@ import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { secureHeaders } from "hono/secure-headers";
+import { stream } from "hono/streaming";
 import { z } from "zod";
-import { auth, config, initialize, origin } from "./auth.ts";
+import { agentView, clearAgentHistory, resolveAgentDraft, saveAgentSettings, sendAgentMessage, settingsSchema } from "./agent.ts";
+import { attachmentLimit } from "./agent-media.ts";
+import { auth, config, historyScope, initialize, origin } from "./auth.ts";
 import { connectionsFor, revokeMcpConsent } from "./consent.ts";
 import { addEntry, archives, dashboard, deleteEntry, editTransaction, pool, settleIncome } from "./db.ts";
 import { usdSypRate } from "./exchange-rate.ts";
 import { entry, transaction } from "./ledger.ts";
 import { handleMcp } from "./mcp.ts";
+import { AgentError } from "./openai-agent.ts";
 import { disconnectTelegram, makeTelegramCode, telegramEnabled, telegramLinked, telegramWebhook } from "./telegram.ts";
 
 type Session = NonNullable<Awaited<ReturnType<typeof auth.api.getSession>>>;
@@ -22,7 +26,8 @@ app.use("*", secureHeaders({
     scriptSrc: ["'self'"],
     styleSrc: ["'self'"],
     connectSrc: ["'self'"],
-    imgSrc: ["'self'", "data:"],
+    imgSrc: ["'self'", "data:", "blob:"],
+    mediaSrc: ["'self'", "blob:"],
     fontSrc: ["'self'"],
     manifestSrc: ["'self'"],
     workerSrc: ["'self'"],
@@ -31,7 +36,8 @@ app.use("*", secureHeaders({
     frameAncestors: ["'none'"],
   },
 }));
-app.use("*", bodyLimit({ maxSize: 64 * 1024 }));
+const defaultBodyLimit = bodyLimit({ maxSize: 64 * 1024 });
+app.use("*", (c, next) => c.req.path === "/api/agent/message" && c.req.method === "POST" ? next() : defaultBodyLimit(c, next));
 app.use("/api/*", async (c, next) => {
   c.header("Cache-Control", "no-store");
   await next();
@@ -62,6 +68,47 @@ app.use("/api/*", async (c, next) => {
 app.get("/api/dashboard", async c => c.json(await dashboard(c.get("session").user.id)));
 app.get("/api/exchange-rate", async c => c.json(await usdSypRate()));
 app.get("/api/archive", async c => c.json(await archives(c.get("session").user.id)));
+app.get("/api/agent", async c => c.json(await agentView(c.get("session").user.id)));
+app.patch("/api/agent/settings", async c => {
+  const parsed = settingsSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Enter a valid OpenAI API key or preferences under 2,000 characters." }, 400);
+  return c.json(await saveAgentSettings(c.get("session").user.id, parsed.data));
+});
+app.delete("/api/agent/history", async c => c.json(await clearAgentHistory(c.get("session").user.id)));
+app.post("/api/agent/draft/:id", async c => {
+  const id = z.uuid().safeParse(c.req.param("id"));
+  const decision = z.object({ approve: z.boolean() }).safeParse(await c.req.json().catch(() => null));
+  if (!id.success || !decision.success) return c.json({ error: "Invalid proposal review." }, 400);
+  return c.json(await resolveAgentDraft(c.get("session").user.id, id.data, decision.data.approve));
+});
+app.post("/api/agent/message", bodyLimit({
+  maxSize: attachmentLimit + 32 * 1024,
+  onError: c => c.json({ error: "Attach a file up to 8 MB." }, 413),
+}), async c => {
+  const form = await c.req.formData().catch(() => null);
+  const text = z.string().trim().max(8000).safeParse(form?.get("text") ?? "");
+  const file = form?.get("attachment");
+  if (!form || !text.success || (!text.data && !(file instanceof File))) {
+    return c.json({ error: "Write a message up to 8,000 characters or attach a file." }, 400);
+  }
+  const owner = c.get("session").user.id;
+  c.header("Content-Type", "application/x-ndjson; charset=UTF-8");
+  c.header("X-Accel-Buffering", "no");
+  return stream(c, async output => {
+    const cancellation = new AbortController();
+    output.onAbort(() => cancellation.abort());
+    const send = (event: object) => output.writeln(JSON.stringify(event));
+    try {
+      const state = await sendAgentMessage(owner, text.data, file instanceof File ? file : undefined, message => {
+        void send({ type: "progress", message });
+      }, cancellation.signal);
+      await send({ type: "done", state });
+    } catch (error) {
+      if (!(error instanceof AgentError)) console.error(JSON.stringify({ event: "agent_error", error: error instanceof Error ? error.name : "unknown" }));
+      await send({ type: "error", message: error instanceof AgentError ? error.message : "The agent couldn’t complete that message." });
+    }
+  });
+});
 app.get("/api/export", async c => {
   const id = c.get("session").user.id;
   c.header("Content-Disposition", 'attachment; filename="saddlebag-export.json"');
@@ -123,7 +170,7 @@ app.post("/api/connections/consent-preview", async c => {
   }
   const params = new URLSearchParams(input.data.query);
   const client = await pool.query('SELECT name FROM "oauthClient" WHERE "clientId"=$1', [params.get("client_id")]);
-  return c.json({ name: client.rows[0]?.name || params.get("client_id") });
+  return c.json({ name: client.rows[0]?.name || params.get("client_id"), history: params.get("scope")?.split(" ").includes(historyScope) });
 });
 
 app.get("/assets/*", serveStatic({ root: "./dist" }));
@@ -131,10 +178,11 @@ for (const path of ["/manifest.webmanifest", "/sw.js", "/icon-192.png", "/icon-5
   app.get(path, serveStatic({ root: "./dist" }));
 }
 app.get("/", serveStatic({ path: "./dist/index.html" }));
-for (const path of ["/sign-in", "/consent", "/activate"]) {
+for (const path of ["/sign-in", "/consent", "/activate", "/agent"]) {
   app.get(path, serveStatic({ path: "./dist/index.html" }));
 }
 app.onError((_error, c) => {
+  if (_error instanceof AgentError) return c.json({ error: _error.message }, _error.status);
   console.error(JSON.stringify({ event: "request_error", method: c.req.method, error: _error.name }));
   return c.json({ error: "Couldn’t complete that request." }, 500);
 });

@@ -15,6 +15,8 @@ npm run verify -- http://localhost:8080
 
 The verification creates two synthetic accounts and runs browser-API and MCP requests. Use a disposable database for this check.
 
+To run the agent verification with synthetic OpenAI responses, start the local server with `node --env-file=.env --import ./scripts/verify-agent.mjs src/server.ts`. Using the disposable database, run `node scripts/verify-agent.mjs http://localhost:8080`.
+
 The exchange-rate cache check runs with node scripts/verify-exchange.mjs against a disposable local PostgreSQL database whose name ends in _check. It simulates the market feed and checks that concurrent readers and failed refreshes share the same request limit.
 
 ## Deploy
@@ -25,8 +27,16 @@ Use a canonical HTTPS origin in production. Registrations are open by default. A
 
 ## Connections
 
-- **Telegram.** Set TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, and TELEGRAM_BOT_NAME for a dedicated BotFather bot. Run node scripts/telegram-webhook.mjs register with the same environment. Link a private chat from Connections. Use /balance, /gold, or /help. To enter a transaction, use a command such as **/expense 12.50 USD cash Groceries** or **/income 100 USD shamcash Freelance**. Telegram receives the messages and replies in that chat.
-- **MCP.** Add the app’s /mcp URL to an OAuth-capable Streamable HTTP client. Sign in and approve access to balances, transactions, and gold positions. MCP access is read-only. The short-lived access token is bound to the MCP endpoint and its originating account. Use the client’s disconnect action or the app’s connection settings to remove access.
+- **Telegram.** Set TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, and TELEGRAM_BOT_NAME for a dedicated BotFather bot. Run node scripts/telegram-webhook.mjs register with the same environment. Link a private chat from Connections. Use /balance, /gold, or /help. To enter a transaction, use a command such as **/expense 12.50 USD cash Groceries** or **/income 100 USD shamcash Freelance**. With an OpenAI key connected, use **/ask** for the agent or send a photo or voice message. Telegram agent messages share the website thread, and proposed changes open for review on the website.
+- **MCP.** Add the app’s /mcp URL to an OAuth-capable Streamable HTTP client. Request `ledger:read` for balances, transactions, gold and exchange quotes. Request `ledger:read ledger:history` for full ledger search and archived sheet access. Additional history access requires consent. The OAuth MCP is read-only, and its short-lived access token is bound to the endpoint and its originating account. Disconnect the client in Connections to revoke access.
+
+## Agent
+
+Sign in, open **Agent**, and connect your OpenAI API key in Settings. Each account supplies its own key. The server verifies access to GPT-6.2 Sol, encrypts the key with a key derived from AUTH_SECRET, and keeps it server-side. Rotating AUTH_SECRET requires users to connect their keys again. A key needs Responses and model-read permissions, plus audio transcription permissions for voice messages.
+
+Ask about salary, spending, balances, gold, archived sheets or exchange quotes. Attach or paste an image, upload audio, or record a voice message. Uploads accept JPEG, PNG, WebP and common audio formats up to 8 MB per message. OpenAI receives the input and ledger data requested by the model. The Responses calls use `store: false`. Saddlebag retains a rolling transcript and any voice transcription. Original attachments are discarded after processing. Clear the chat from Agent, or set standing preferences in Settings.
+
+Saddlebag validates drafts against the ledger model. Review the entries and choose **Save to ledger** to apply a batch. If another transaction changes the ledger first, ask the agent to check again. Salary settlement, edits and reconciliation use the existing records. Balance reconciliation calculates the difference using transactions through the count date.
 
 ## Ledger rules
 
@@ -37,6 +47,8 @@ Transactions can use an exact date, an approximate date, or a posting date when 
 Cash flow shows six months of money in and money out and breaks down the ending month’s money out by account. It uses signed income and expense entries and the dates shown in Transactions. Choose USD or new SYP. Old SYP is converted at 100:1, and totals with estimated amounts are marked with ≈.
 
 The dashboard converter and the MCP exchange-rate tool share SP Today’s General USD/new SYP buy and sell quotes. The server fetches the public page on demand, at most once every 12 hours across accounts and service replicas. PostgreSQL keeps the last valid quote, even when a refresh fails. The date shown is when خرج fetched the quote. Conversions are estimates.
+
+The agent and MCP can also look up a past trading day’s closing quote. Valid archive quotes are cached, and failed lookups are retried at most once a day per date.
 
 Gold valuation uses the latest dated dealer buyback quote saved for the lot’s karat. The app multiplies weight by the USD price per gram and subtracts the documented USD purchase cost. Missing purchase dates or costs stay unknown. Resale values are estimates. Update the quote when you obtain a newer one.
 

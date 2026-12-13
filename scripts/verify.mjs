@@ -23,11 +23,12 @@ function request(path, { method = "GET", data, session, foreignOrigin, headers, 
   });
 }
 
-for (const path of ["/", "/health", "/manifest.webmanifest", "/sw.js", "/icon-192.png", "/icon-512.png"]) {
+for (const path of ["/", "/agent", "/health", "/manifest.webmanifest", "/sw.js", "/icon-192.png", "/icon-512.png"]) {
   assert.equal((await request(path)).status, 200, path);
 }
 assert.equal((await request("/api/dashboard")).status, 401);
 assert.equal((await request("/api/archive")).status, 401);
+assert.equal((await request("/api/agent")).status, 401);
 const denied = await request("/mcp", { method: "POST", data: {} });
 assert.equal(denied.status, 401);
 const challenge = denied.headers.get("www-authenticate");
@@ -89,16 +90,16 @@ const redirect = "http://127.0.0.1:55991/oauth/callback";
 const registered = await fetch(authMetadata.registration_endpoint, {
   method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ client_name: "Saddlebag verification", redirect_uris: [redirect],
-    grant_types: ["authorization_code"], response_types: ["code"], token_endpoint_auth_method: "none", scope: "openid ledger:read" }),
+    grant_types: ["authorization_code"], response_types: ["code"], token_endpoint_auth_method: "none", scope: "openid ledger:read ledger:history" }),
 });
 assert.ok(registered.ok, "OAuth registration status " + registered.status);
 const { client_id } = await registered.json();
 assert.ok(client_id);
 
-async function connect(user) {
+async function connect(user, history = false) {
   const verifier = randomBytes(48).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
-  const params = new URLSearchParams({ client_id, redirect_uri: redirect, response_type: "code", scope: "openid ledger:read",
+  const params = new URLSearchParams({ client_id, redirect_uri: redirect, response_type: "code", scope: "openid ledger:read" + (history ? " ledger:history" : ""),
     resource: mcp, state: "verify", code_challenge_method: "S256", code_challenge: challenge });
   const initial = await request(prefix + "/oauth2/authorize?" + params, {
     session: user.session, manual: true, headers: { Accept: "text/html" },
@@ -110,7 +111,7 @@ async function connect(user) {
   const query = consent.search.slice(1);
   const preview = await request("/api/connections/consent-preview", { method: "POST", session: user.session, data: { query } });
   assert.equal(preview.status, 200, "consent preview");
-  assert.equal((await preview.json()).name, "Saddlebag verification");
+  assert.deepEqual(await preview.json(), { name: "Saddlebag verification", history });
   const approval = await request(prefix + "/oauth2/consent", {
     method: "POST", data: { accept: true, oauth_query: query }, session: user.session, manual: true,
   });
@@ -133,9 +134,13 @@ async function connect(user) {
   return client;
 }
 
-const first = await connect(owner);
+const first = await connect(owner, true);
 const second = await connect(other);
 assert.ok((await first.listTools()).tools.some(tool => tool.name === "get_balances"));
+assert.ok((await first.listTools()).tools.some(tool => tool.name === "read_imported_sheet"));
+assert.ok(!(await second.listTools()).tools.some(tool => tool.name === "read_imported_sheet"));
+const found = await first.callTool({ name: "search_ledger", arguments: { query: unique } });
+assert.equal(JSON.parse(found.content[0].text).records[0].id, id);
 const firstBalance = await first.callTool({ name: "get_balances", arguments: {} });
 const secondBalance = await second.callTool({ name: "get_balances", arguments: {} });
 assert.match(firstBalance.content[0].text, /25\.25/);

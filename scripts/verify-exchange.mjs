@@ -6,7 +6,7 @@ assert.ok(["localhost", "127.0.0.1"].includes(db.hostname) && db.pathname.endsWi
 
 const { initialize } = await import("../src/auth.ts");
 const { pool } = await import("../src/db.ts");
-const { parseSpToday, usdSypRate } = await import("../src/exchange-rate.ts");
+const { parseSpToday, parseSpTodayClosingRate, usdSypClosingRate, usdSypRate } = await import("../src/exchange-rate.ts");
 const replica = await import("../src/exchange-rate.ts?replica");
 const html = '<a href="/en/currency/us-dollar"><p>General<!-- --> · <!-- -->SYP (new)</p>' +
   '<p>Buy</p><p><span>123.25</span></p><p>12,325 old</p>' +
@@ -46,8 +46,26 @@ try {
   assert.equal(attempts, 2);
   assert.equal((await usdSypRate(page)).quote.fetchedAt, lastGood.quote.fetchedAt);
   assert.equal(attempts, 2);
-  console.info("SP Today parser, shared refresh window, and stale fallback passed.");
+
+  const archive = html.replace("· <!-- -->SYP", "· closing rate · SYP");
+  assert.throws(() => parseSpTodayClosingRate(archive.replace("12,325", "123")));
+  const day = "2024-12-07";
+  await pool.query("DELETE FROM usd_syp_archive_cache");
+  const closingPage = async url => {
+    attempts++;
+    assert.ok(url.endsWith("/archive/" + day));
+    return new Response(archive);
+  };
+  await Promise.all([usdSypClosingRate(day, closingPage), replica.usdSypClosingRate(day, closingPage)]);
+  assert.equal(attempts, 3);
+  const later = await usdSypClosingRate(day, closingPage);
+  assert.equal(later.quote.buySypPerUsd, 123.25);
+  assert.equal(attempts, 3);
+  assert.equal((await usdSypClosingRate("2024-12-06", closingPage)).quote, null);
+  assert.equal(attempts, 3);
+  console.info("SP Today live and archive parsers, shared cache windows, and stale fallback passed.");
 } finally {
   await pool.query("DELETE FROM usd_syp_cache").catch(() => {});
+  await pool.query("DELETE FROM usd_syp_archive_cache").catch(() => {});
   await pool.end();
 }

@@ -1,4 +1,5 @@
 import pg from "pg";
+import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { archive, entry, summarize } from "./ledger.ts";
@@ -42,12 +43,26 @@ export async function migrateLedger() {
       next_fetch_at timestamptz NOT NULL,
       quote jsonb
     );
+    CREATE TABLE IF NOT EXISTS usd_syp_archive_cache (
+      day date PRIMARY KEY,
+      retry_after timestamptz NOT NULL,
+      quote jsonb
+    );
+    CREATE TABLE IF NOT EXISTS ledger_assistant (
+      owner text PRIMARY KEY REFERENCES "user"(id) ON DELETE CASCADE,
+      credential text,
+      preferences text NOT NULL DEFAULT '',
+      messages jsonb NOT NULL DEFAULT '[]',
+      draft jsonb,
+      lease uuid,
+      leased_until timestamptz NOT NULL DEFAULT '-infinity'
+    );
   `);
 }
 
 const record = z.object({ id: z.uuid(), data: entry });
-export async function ledger(owner: string): Promise<EntryRecord[]> {
-  const result = await pool.query("SELECT id, data FROM ledger_entry WHERE owner=$1 ORDER BY created_at DESC, id", [owner]);
+export async function ledger(owner: string, database: Pick<PoolClient, "query"> = pool): Promise<EntryRecord[]> {
+  const result = await database.query("SELECT id, data FROM ledger_entry WHERE owner=$1 ORDER BY created_at DESC, id", [owner]);
   return result.rows.map(value => {
     const { id, data } = record.parse(value);
     return { id, entry: data };
@@ -59,9 +74,36 @@ export async function dashboard(owner: string) {
   return { entries, ...summarize(entries) };
 }
 
-export async function addEntry(owner: string, value: Entry, importKey?: string) {
+export async function inTransaction<T>(work: (connection: PoolClient) => Promise<T>): Promise<T> {
+  const connection = await pool.connect();
+  try {
+    await connection.query("BEGIN");
+    const result = await work(connection);
+    await connection.query("COMMIT");
+    return result;
+  } catch (error) {
+    await connection.query("ROLLBACK");
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+export async function lockLedger(owner: string, connection: PoolClient) {
+  await connection.query("SELECT pg_advisory_xact_lock(17176, hashtext($1))", [owner]);
+}
+
+function writeLedger<T>(owner: string, work: (connection: PoolClient) => Promise<T>) {
+  return inTransaction(async connection => {
+    await lockLedger(owner, connection);
+    return work(connection);
+  });
+}
+
+export async function addEntry(owner: string, value: Entry, importKey?: string, connection?: PoolClient): Promise<string> {
+  if (!connection) return writeLedger(owner, database => addEntry(owner, value, importKey, database));
   const id = randomUUID();
-  await pool.query(
+  await connection.query(
     "INSERT INTO ledger_entry (id, owner, data, import_key) VALUES ($1,$2,$3,$4) ON CONFLICT (owner, import_key) DO NOTHING",
     [id, owner, value, importKey],
   );
@@ -69,26 +111,33 @@ export async function addEntry(owner: string, value: Entry, importKey?: string) 
 }
 
 export async function settleIncome(owner: string, id: string, date: string, account: string) {
-  const result = await pool.query(`
+  return writeLedger(owner, async connection => {
+    const result = await connection.query(`
     UPDATE ledger_entry
     SET data = (data - 'period') || jsonb_build_object(
       'kind', 'transaction', 'date', $3::text, 'account', $4::text, 'category', 'Income'
     )
     WHERE owner=$1 AND id=$2 AND data->>'kind'='pendingIncome'
   `, [owner, id, date, account]);
-  return result.rowCount === 1;
+    return result.rowCount === 1;
+  });
 }
 
-export async function editTransaction(owner: string, id: string, previous: Transaction, updated: Transaction) {
-  const result = await pool.query(
+export async function replaceEntry(owner: string, id: string, previous: Entry, updated: Entry, connection: PoolClient) {
+  const result = await connection.query(
     "UPDATE ledger_entry SET data=$4 WHERE owner=$1 AND id=$2 AND data=$3::jsonb",
     [owner, id, previous, updated],
   );
   return result.rowCount === 1;
 }
 
+export function editTransaction(owner: string, id: string, previous: Transaction, updated: Transaction) {
+  return writeLedger(owner, connection => replaceEntry(owner, id, previous, updated, connection));
+}
+
 export async function deleteEntry(owner: string, id: string) {
-  return (await pool.query("DELETE FROM ledger_entry WHERE owner=$1 AND id=$2", [owner, id])).rowCount === 1;
+  return writeLedger(owner, async connection =>
+    (await connection.query("DELETE FROM ledger_entry WHERE owner=$1 AND id=$2", [owner, id])).rowCount === 1);
 }
 
 export async function archives(owner: string): Promise<Archive[]> {
@@ -97,9 +146,7 @@ export async function archives(owner: string): Promise<Archive[]> {
 }
 
 export async function storeImport(owner: string, value: z.infer<typeof importData>) {
-  const connection = await pool.connect();
-  try {
-    await connection.query("BEGIN");
+  await writeLedger(owner, async connection => {
     for (const item of value.entries) {
       await connection.query(
         "INSERT INTO ledger_entry (id,owner,import_key,data) VALUES ($1,$2,$3,$4) ON CONFLICT (owner,import_key) DO NOTHING",
@@ -112,11 +159,5 @@ export async function storeImport(owner: string, value: z.infer<typeof importDat
         [owner, sheet.workbook, sheet.tab, JSON.stringify(sheet.rows)],
       );
     }
-    await connection.query("COMMIT");
-  } catch (error) {
-    await connection.query("ROLLBACK");
-    throw error;
-  } finally {
-    connection.release();
-  }
+  });
 }

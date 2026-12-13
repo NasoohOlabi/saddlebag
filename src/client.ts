@@ -1,6 +1,7 @@
 import { createAuthClient } from "better-auth/client";
 import { twoFactorClient } from "better-auth/client/plugins";
 import { oauthProviderClient } from "@better-auth/oauth-provider/client";
+import { showAgent } from "./agent-client.ts";
 import { showCashFlow } from "./cash-flow.ts";
 import { escape, money } from "./format.ts";
 import type { Archive, EntryRecord, GoldPosition, Transaction, summarize } from "./ledger.ts";
@@ -77,7 +78,7 @@ function afterAuth(data: unknown) {
   } else if (data && typeof data === "object" && "url" in data && typeof data.url === "string" && "redirect" in data && data.redirect) {
     location.assign(data.url);
   } else {
-    location.assign("/");
+    location.assign(location.pathname === "/agent" ? "/agent" : "/");
   }
 }
 
@@ -142,9 +143,10 @@ function activation() {
 
 async function consent() {
   const query = location.search.slice(1);
-  const client = await api<{ name: string }>("/api/connections/consent-preview", "POST", { query });
+  const client = await api<{ name: string; history: boolean }>("/api/connections/consent-preview", "POST", { query });
   accessPanel("Connect an MCP client",
-    '<p><strong>' + escape(client.name) + '</strong> requests permission to read your balances, transactions and gold positions.</p>',
+    '<p><strong>' + escape(client.name) + '</strong> requests permission to read your balances, transactions and gold positions.' +
+    (client.history ? " It also requests access to your full ledger history and imported sheets." : "") + "</p>",
     "Allow read access", '<button id="deny" class="secondary" type="button">Deny</button>');
   const decide = async (accept: boolean) => {
     const { data, error } = await auth.oauth2.consent({ accept });
@@ -255,6 +257,7 @@ async function render() {
   const session = await auth.getSession();
   if (!session.data) { login(); return; }
   if (location.pathname === "/consent") { await consent(); return; }
+  if (location.pathname === "/agent") { await showAgent(root, brand, api, dialog, bindForm); return; }
   const data = await api<Dashboard>("/api/dashboard");
   const transactions = data.entries.flatMap(({ id, entry }) => entry.kind === "transaction" ? [{ id, entry }] : [])
     .sort((a, b) => b.entry.date.localeCompare(a.entry.date));
@@ -274,7 +277,7 @@ async function render() {
   }).join("");
 
   root.innerHTML = '<header class="bar"><div class="bar-inner">' + brand + '<nav aria-label="Account">' +
-    '<button class="secondary" data-connections>Connections</button><button class="secondary" data-security>Security</button><button class="secondary" data-logout>Sign out</button>' +
+    '<a class="button secondary" href="/agent">Agent</a><button class="secondary" data-connections>Connections</button><button class="secondary" data-security>Security</button><button class="secondary" data-logout>Sign out</button>' +
     '</nav></div></header><main class="wrap"><div class="intro"><div><h1>Your ledger</h1><p>Cash, spending and gold.</p></div><button data-add="transaction">Add transaction</button></div>' +
     accountList + inbox + '<div class="pockets"><section class="pocket"><div class="section-head"><h2>Cash and accounts</h2>' +
     '<button class="secondary" data-add="balance">Count cash</button></div>' +

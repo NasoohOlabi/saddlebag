@@ -1,8 +1,11 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { config } from "./auth.ts";
-import { dashboard, pool } from "./db.ts";
+import { agentConfigured, sendAgentMessage } from "./agent.ts";
+import { attachmentLimit } from "./agent-media.ts";
+import { config, origin } from "./auth.ts";
+import { addEntry, dashboard, inTransaction, lockLedger, pool } from "./db.ts";
 import { transaction } from "./ledger.ts";
+import { AgentError } from "./openai-agent.ts";
 
 const digest = (text: string) => createHash("sha256").update(text).digest();
 export const telegramEnabled = Boolean(config.TELEGRAM_BOT_TOKEN && config.TELEGRAM_WEBHOOK_SECRET && config.TELEGRAM_BOT_NAME);
@@ -25,11 +28,16 @@ export async function telegramLinked(owner: string) {
   return (await pool.query("SELECT 1 FROM telegram_link WHERE owner=$1", [owner])).rowCount === 1;
 }
 
+const telegramFile = z.object({ file_id: z.string().max(512), file_size: z.number().optional(), file_name: z.string().max(180).optional() });
 const updateSchema = z.object({
   update_id: z.number().int().nonnegative(),
   message: z.object({
     chat: z.object({ id: z.number().int(), type: z.literal("private") }),
-    text: z.string().max(4096),
+    text: z.string().max(4096).optional(),
+    caption: z.string().max(1024).optional(),
+    photo: z.array(telegramFile).max(15).optional(),
+    voice: telegramFile.optional(),
+    audio: telegramFile.optional(),
   }),
 });
 const format = (currency: string, value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 2 }) + " " + currency;
@@ -45,6 +53,39 @@ async function reply(chat: string, text: string) {
   if (!result.ok && result.status !== 403) throw new Error("Telegram reply failed");
 }
 
+async function downloadAttachment(file: z.infer<typeof telegramFile>, defaultName: string) {
+  const tooLarge = () => new AgentError("Attach a file up to 8 MB.", 413);
+  if ((file.file_size ?? 0) > attachmentLimit) throw tooLarge();
+  const telegram = "https://api.telegram.org";
+  const signal = AbortSignal.timeout(15000);
+  const result = await fetch(telegram + "/bot" + config.TELEGRAM_BOT_TOKEN + "/getFile", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ file_id: file.file_id }),
+    signal, redirect: "error",
+  });
+  const data = z.object({ ok: z.literal(true), result: z.object({ file_path: z.string().regex(/^[\w/-]+\.[\w]+$/) }) })
+    .safeParse(await result.json());
+  if (!data.success) throw new AgentError("Telegram couldn’t open that attachment.", 422);
+  const download = await fetch(telegram + "/file/bot" + config.TELEGRAM_BOT_TOKEN + "/" + data.data.result.file_path,
+    { signal, redirect: "error" });
+  if (!download.ok || !download.body) throw new AgentError("Telegram couldn’t download that attachment.", 422);
+  if (Number(download.headers.get("content-length")) > attachmentLimit) {
+    await download.body.cancel();
+    throw tooLarge();
+  }
+  const reader = download.body.getReader();
+  const chunks: BlobPart[] = [];
+  let bytes = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    bytes += value.byteLength;
+    if (bytes > attachmentLimit) { await reader.cancel(); throw tooLarge(); }
+    chunks.push(Uint8Array.from(value));
+  }
+  const pathName = data.data.result.file_path.split("/").pop();
+  return new File(chunks, file.file_name ?? pathName ?? defaultName);
+}
+
 export async function telegramWebhook(request: Request) {
   const supplied = request.headers.get("X-Telegram-Bot-Api-Secret-Token") ?? "";
   const secret = config.TELEGRAM_WEBHOOK_SECRET;
@@ -56,7 +97,7 @@ export async function telegramWebhook(request: Request) {
 
   const { update_id, message } = update.data;
   const chat = String(message.chat.id);
-  const text = message.text.trim();
+  const text = (message.text ?? message.caption ?? "").trim();
   const start = /^\/start(?:@\w+)? ([\w-]{32})$/.exec(text);
   if (start) {
     const linked = await pool.query(`
@@ -77,7 +118,33 @@ export async function telegramWebhook(request: Request) {
     await reply(chat, "Link this chat in خرج under Connections.");
     return new Response(null, { status: 200 });
   }
-  if (text === "/balance") {
+  const ask = /^\/ask(?:@\w+)?(?:\s+|$)/i;
+  const photo = message.photo?.at(-1);
+  const media = photo ?? message.voice ?? message.audio;
+  if (ask.test(text) || media) {
+    if (!await agentConfigured(owner)) {
+      await reply(chat, "Connect your OpenAI key in Agent settings: " + origin + "/agent");
+      return new Response(null, { status: 200 });
+    }
+    const prompt = text.replace(ask, "").trim();
+    if (!prompt && !media) {
+      await reply(chat, "Send /ask followed by a question, or send a picture or voice message.");
+      return new Response(null, { status: 200 });
+    }
+    const claimed = await pool.query("INSERT INTO telegram_updates(update_id) VALUES ($1) ON CONFLICT DO NOTHING", [update_id]);
+    if (claimed.rowCount) {
+      let response: string;
+      try {
+        const file = media ? await downloadAttachment(media, photo ? "image.jpg" : "recording.ogg") : undefined;
+        const state = await sendAgentMessage(owner, prompt, file);
+        const tail = state.draft?.status === "pending" ? "\n\nReview the ledger changes here: " + origin + "/agent" : "";
+        response = (state.messages.at(-1)?.text ?? "No reply was returned.").slice(0, 3900 - tail.length) + tail;
+      } catch (error) {
+        response = error instanceof AgentError ? error.message : "The agent couldn’t complete that message. Try again.";
+      }
+      await reply(chat, response);
+    }
+  } else if (text === "/balance") {
     const { balances, book } = await dashboard(owner);
     const counted = balances.map(item => item.account + " · " + format(item.currency, item.amount) + " · " + item.date);
     const calculated = book.map(item => item.account + " · " + (item.includesEstimate ? "≈ " : "") + format(item.currency, item.amount));
@@ -96,7 +163,7 @@ export async function telegramWebhook(request: Request) {
     const chatCurrency = command?.[3]?.toUpperCase();
     const chatAccount = command?.[4]?.toLowerCase();
     if (!command || (chatAccount === "shamcash" && chatCurrency !== "USD")) {
-      await reply(chat, "/balance\n/gold\n/expense 12.50 USD cash Groceries\n/income 100 USD shamcash Freelance\nUse cash for new SYP.");
+      await reply(chat, "/balance\n/gold\n/expense 12.50 USD cash Groceries\n/income 100 USD shamcash Freelance\n/ask Show my latest salary payment\nUse cash for new SYP.");
       return new Response(null, { status: 200 });
     }
 
@@ -114,14 +181,14 @@ export async function telegramWebhook(request: Request) {
       await reply(chat, "Use a positive amount and add a description.");
       return new Response(null, { status: 200 });
     }
-    const saved = await pool.query(`
-      WITH received AS (
-        INSERT INTO telegram_updates(update_id) VALUES ($1) ON CONFLICT DO NOTHING RETURNING update_id
-      )
-      INSERT INTO ledger_entry (id,owner,data)
-      SELECT $2::uuid,$3,$4::jsonb FROM received
-    `, [update_id, randomUUID(), owner, parsed.data]);
-    if (saved.rowCount === 1) {
+    const saved = await inTransaction(async connection => {
+      await lockLedger(owner, connection);
+      const received = await connection.query("INSERT INTO telegram_updates(update_id) VALUES ($1) ON CONFLICT DO NOTHING", [update_id]);
+      if (!received.rowCount) return false;
+      await addEntry(owner, parsed.data, undefined, connection);
+      return true;
+    });
+    if (saved) {
       await reply(chat, "Recorded " + format(parsed.data.currency, parsed.data.amount) + " · " + parsed.data.description);
     }
   }
