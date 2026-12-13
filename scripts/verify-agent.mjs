@@ -22,12 +22,13 @@ function installOpenAIFixture() {
     }
     assert.ok(String(url).endsWith("/responses"));
     const body = JSON.parse(options.body);
-    assert.equal(body.model, "gpt-6.2-sol");
     assert.equal(body.store, false);
     assert.ok(body.include.includes("reasoning.encrypted_content"));
     assert.ok(body.tools.some(tool => tool.name === "read_imported_sheet" && tool.parameters.type === "object"));
     const message = body.input.findLast(item => item.role === "user");
     const text = message.content.find(item => item.type === "input_text").text;
+    assert.equal(body.model, text === "Check managed instructions" ? "gpt-6-luna" : "gpt-6.2-sol");
+    assert.equal(body.reasoning.effort, text === "Check higher effort" ? "high" : "low");
     if (text === "Check managed instructions") {
       assert.equal(body.input[1].role, "developer");
       assert.equal(body.input[1].content, "Synthetic owner instructions");
@@ -175,6 +176,11 @@ async function verify() {
     assert.equal(managed.connected, true);
     assert.ok(!JSON.stringify(managed).includes(fakeKey));
     assert.ok(!JSON.stringify(managed).includes("Synthetic owner instructions"));
+    assert.deepEqual(managed.selection, { model: "gpt-6-luna", effort: "low" });
+    const selection = { model: "gpt-6.2-sol", effort: "high" };
+    await saveAgentSettings(ownerId, { selection });
+    assert.deepEqual((await agentView(ownerId)).selection, selection);
+    await sendAgentMessage(ownerId, "Check higher effort");
     await sendAgentMessage(otherId, "Check private setup");
     await saveAgentSettings(otherId, { key: null });
     await assert.rejects(sendAgentMessage(otherId, "Check private setup"), /Connect your OpenAI key/);

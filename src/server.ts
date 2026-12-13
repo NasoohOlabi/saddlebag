@@ -6,7 +6,7 @@ import { bodyLimit } from "hono/body-limit";
 import { secureHeaders } from "hono/secure-headers";
 import { stream } from "hono/streaming";
 import { z } from "zod";
-import { agentView, clearAgentHistory, resolveAgentDraft, saveAgentSettings, sendAgentMessage, settingsSchema } from "./agent.ts";
+import { agentView, choiceSchema, clearAgentHistory, resolveAgentDraft, saveAgentSettings, sendAgentMessage, settingsSchema } from "./agent.ts";
 import { attachmentLimit } from "./agent-media.ts";
 import { auth, config, historyScope, initialize, origin } from "./auth.ts";
 import { connectionsFor, revokeMcpConsent } from "./consent.ts";
@@ -71,7 +71,7 @@ app.get("/api/archive", async c => c.json(await archives(c.get("session").user.i
 app.get("/api/agent", async c => c.json(await agentView(c.get("session").user.id)));
 app.patch("/api/agent/settings", async c => {
   const parsed = settingsSchema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "Enter a valid OpenAI API key or preferences under 2,000 characters." }, 400);
+  if (!parsed.success) return c.json({ error: "Check the model, reasoning level and agent settings." }, 400);
   return c.json(await saveAgentSettings(c.get("session").user.id, parsed.data));
 });
 app.delete("/api/agent/history", async c => c.json(await clearAgentHistory(c.get("session").user.id)));
@@ -88,6 +88,9 @@ app.post("/api/agent/message", bodyLimit({
   const form = await c.req.formData().catch(() => null);
   const text = z.string().trim().max(8000).safeParse(form?.get("text") ?? "");
   const file = form?.get("attachment");
+  const choice = choiceSchema.optional().safeParse(form?.has("model") || form?.has("effort")
+    ? { model: form.get("model"), effort: form.get("effort") } : undefined);
+  if (!choice.success) return c.json({ error: "Choose a supported model and reasoning level." }, 400);
   if (!form || !text.success || (!text.data && !(file instanceof File))) {
     return c.json({ error: "Write a message up to 8,000 characters or attach a file." }, 400);
   }
@@ -101,7 +104,7 @@ app.post("/api/agent/message", bodyLimit({
     try {
       const state = await sendAgentMessage(owner, text.data, file instanceof File ? file : undefined, message => {
         void send({ type: "progress", message });
-      }, cancellation.signal);
+      }, cancellation.signal, choice.data);
       await send({ type: "done", state });
     } catch (error) {
       if (!(error instanceof AgentError)) console.error(JSON.stringify({ event: "agent_error", error: error instanceof Error ? error.name : "unknown" }));

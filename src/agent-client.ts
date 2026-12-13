@@ -1,4 +1,5 @@
 import { attachmentLimit, attachmentType, mediaAccept } from "./agent-media.ts";
+import { efforts, models, supportsEffort } from "./agent-models.ts";
 import { escape, money } from "./format.ts";
 import type { Entry } from "./ledger.ts";
 import type { AgentView, ChatMessage } from "./openai-agent.ts";
@@ -87,12 +88,16 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
   let recordingTimer = 0;
   let requestingMic = false;
   let reviewing = false;
+  let savingChoice = false;
 
   root.innerHTML = '<div class="agent-frame"><header class="bar"><div class="bar-inner">' + brand +
     '<nav aria-label="Agent"><a class="button secondary" href="/">Ledger</a>' +
     (state.managed ? "" : '<button type="button" class="secondary" data-settings>Settings</button>') + '</nav>' +
-    '</div></header><main class="agent-main"><div class="agent-heading"><div><h1>Agent</h1><p>GPT-6.2 Sol</p></div>' +
-    '<button type="button" class="secondary" data-clear>Clear chat</button></div>' +
+    '</div></header><main class="agent-main"><div class="agent-heading"><h1>' + (state.managed ? "Ron" : "Agent") + '</h1>' +
+    '<div class="agent-choice"><select aria-label="Model" title="Model" data-model>' +
+    Object.entries(models).map(([id, label]) => '<option value="' + id + '">' + label + '</option>').join("") +
+    '</select><select aria-label="Reasoning effort" title="Reasoning effort" data-effort></select></div>' +
+    '<button type="button" class="secondary" data-clear aria-label="Clear chat">Clear<span> chat</span></button></div>' +
     '<div class="agent-timeline"><div class="agent-content"><div class="agent-messages" role="log" aria-label="Conversation"></div>' +
     '<div class="agent-review"></div></div></div><div class="agent-bottom"><p class="agent-feedback" role="status"></p>' +
     '<form class="agent-composer" aria-label="Send a message"><div class="agent-preview" hidden></div>' +
@@ -115,6 +120,8 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
   const record = form.querySelector<HTMLButtonElement>("[data-record]")!;
   const stop = form.querySelector<HTMLButtonElement>("[data-stop]")!;
   const clear = root.querySelector<HTMLButtonElement>("[data-clear]")!;
+  const model = root.querySelector<HTMLSelectElement>("[data-model]")!;
+  const effort = root.querySelector<HTMLSelectElement>("[data-effort]")!;
   const timeline = root.querySelector<HTMLElement>(".agent-timeline")!;
   const messages = root.querySelector<HTMLElement>(".agent-messages")!;
   const review = root.querySelector<HTMLElement>(".agent-review")!;
@@ -123,7 +130,11 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
 
   function controls() {
     const recording = recorder?.state === "recording";
-    const unavailable = Boolean(sending || recording || requestingMic || reviewing);
+    const unavailable = Boolean(sending || recording || requestingMic || reviewing || savingChoice);
+    model.disabled = effort.disabled = unavailable;
+    const settingsButton = root.querySelector<HTMLButtonElement>("[data-settings]");
+    if (settingsButton) settingsButton.disabled = unavailable;
+    root.querySelector<HTMLButtonElement>("[data-connect]")!.disabled = unavailable;
     send.disabled = unavailable || (!prompt.value.trim() && !attachment);
     attach.disabled = unavailable;
     prompt.readOnly = Boolean(sending || reviewing);
@@ -164,7 +175,37 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
     controls();
   }
 
+  function showChoice() {
+    model.value = state.selection.model;
+    effort.replaceChildren(...Object.entries(efforts)
+      .filter(([id]) => supportsEffort(state.selection.model, id))
+      .map(([id, label]) => new Option(label, id)));
+    effort.value = state.selection.effort;
+  }
+
+  async function saveChoice() {
+    const nextModel = model.value as AgentView["selection"]["model"];
+    const nextEffort = supportsEffort(nextModel, effort.value) ? effort.value : "low";
+    savingChoice = true;
+    controls();
+    feedback.textContent = "Saving…";
+    try {
+      state = await api("/api/agent/settings", "PATCH", { selection: { model: nextModel, effort: nextEffort } });
+      feedback.textContent = "";
+      draw(false);
+    } catch (error) {
+      showChoice();
+      report(error);
+    } finally {
+      savingChoice = false;
+      controls();
+    }
+  }
+  model.addEventListener("change", saveChoice);
+  effort.addEventListener("change", saveChoice);
+
   function draw(scroll = true) {
+    showChoice();
     form.hidden = !state.connected;
     connect.hidden = state.connected;
     messages.innerHTML = state.messages.length ? state.messages.map(messageHTML).join("") :
@@ -329,6 +370,8 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
     const text = prompt.value.trim();
     const data = new FormData();
     data.set("text", text);
+    data.set("model", state.selection.model);
+    data.set("effort", state.selection.effort);
     if (attachment) data.set("attachment", attachment);
     const optimistic: ChatMessage = {
       role: "user", text, ...(attachment ? { attachment: {

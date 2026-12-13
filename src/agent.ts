@@ -4,12 +4,16 @@ import { z } from "zod";
 import { config } from "./auth.ts";
 import { ledgerFingerprint } from "./agent-draft.ts";
 import type { Draft } from "./agent-draft.ts";
+import { defaultChoice, efforts, models, supportsEffort } from "./agent-models.ts";
+import type { ModelChoice } from "./agent-models.ts";
 import { addEntry, inTransaction, ledger, lockLedger, pool, replaceEntry } from "./db.ts";
 import { AgentError, runAgent, verifyOpenAIKey } from "./openai-agent.ts";
 import type { AgentProgress, AgentView, ChatMessage } from "./openai-agent.ts";
 
-type State = { credential: string | null; preferences: string; messages: ChatMessage[]; draft: Draft | null; busy?: boolean };
-type Settings = { key?: string | null; preferences?: string };
+type State = {
+  credential: string | null; preferences: string; selection: ModelChoice | null;
+  messages: ChatMessage[]; draft: Draft | null; busy?: boolean;
+};
 const encryptionKey = Buffer.from(hkdfSync("sha256", config.AUTH_SECRET, "", "saddlebag/openai-api-key/v1", 32));
 const maxMessages = 60;
 
@@ -40,13 +44,14 @@ function stateView(owner: string, state?: State): AgentView {
   const draft = state?.draft;
   const managed = Boolean(managedKey(owner));
   return {
+    selection: state?.selection ?? defaultChoice(managed),
     managed, connected: managed || Boolean(state?.credential), preferences: state?.preferences ?? "", messages: state?.messages ?? [],
     draft: draft ? { id: draft.id, status: draft.status, changes: draft.changes } : null,
   };
 }
 
 export async function agentView(owner: string) {
-  const result = await pool.query<State>("SELECT credential, preferences, messages, draft FROM ledger_assistant WHERE owner=$1", [owner]);
+  const result = await pool.query<State>("SELECT credential, preferences, selection, messages, draft FROM ledger_assistant WHERE owner=$1", [owner]);
   return stateView(owner, result.rows[0]);
 }
 
@@ -55,22 +60,29 @@ export async function agentConfigured(owner: string) {
   return (await pool.query("SELECT 1 FROM ledger_assistant WHERE owner=$1 AND credential IS NOT NULL", [owner])).rowCount === 1;
 }
 
+export const choiceSchema = z.object({
+  model: z.enum(Object.keys(models) as (keyof typeof models)[]),
+  effort: z.enum(Object.keys(efforts) as (keyof typeof efforts)[]),
+}).refine(({ model, effort }) => supportsEffort(model, effort));
+
 export const settingsSchema = z.object({
   key: z.string().trim().regex(/^sk-[\w-]{16,512}$/).nullable().optional(),
   preferences: z.string().trim().max(2000).optional(),
+  selection: choiceSchema.optional(),
 });
 
-export async function saveAgentSettings(owner: string, { key, preferences }: Settings) {
+export async function saveAgentSettings(owner: string, { key, preferences, selection }: z.infer<typeof settingsSchema>) {
   if (key !== undefined && managedKey(owner)) throw new AgentError("This account’s key is managed on the server.", 409);
-  if (key) await verifyOpenAIKey(key);
+  if (key) await verifyOpenAIKey(key, (selection ?? (await agentView(owner)).selection).model);
   const result = await pool.query<State>(`
-    INSERT INTO ledger_assistant (owner,credential,preferences) VALUES ($1,$2,coalesce($3,''))
+    INSERT INTO ledger_assistant (owner,credential,preferences,selection) VALUES ($1,$2,coalesce($3,''),$5)
     ON CONFLICT (owner) DO UPDATE SET
       credential=CASE WHEN $4 THEN excluded.credential ELSE ledger_assistant.credential END,
-      preferences=coalesce($3,ledger_assistant.preferences)
+      preferences=coalesce($3,ledger_assistant.preferences),
+      selection=coalesce(excluded.selection,ledger_assistant.selection)
     WHERE ledger_assistant.leased_until <= now()
-    RETURNING credential,preferences,messages,draft
-  `, [owner, key ? seal(owner, key) : null, preferences ?? null, key !== undefined]);
+    RETURNING credential,preferences,selection,messages,draft
+  `, [owner, key ? seal(owner, key) : null, preferences ?? null, key !== undefined, selection ?? null]);
   if (!result.rows[0]) throw new AgentError("Wait for the current reply before changing settings.", 409);
   return stateView(owner, result.rows[0]);
 }
@@ -79,7 +91,7 @@ export async function clearAgentHistory(owner: string) {
   const result = await pool.query<State>(`
     UPDATE ledger_assistant SET messages='[]',draft=NULL
     WHERE owner=$1 AND leased_until<=now()
-    RETURNING credential,preferences,messages,draft
+    RETURNING credential,preferences,selection,messages,draft
   `, [owner]);
   if (result.rows[0]) return stateView(owner, result.rows[0]);
   if (await pool.query("SELECT 1 FROM ledger_assistant WHERE owner=$1", [owner]).then(result => result.rowCount)) {
@@ -88,7 +100,7 @@ export async function clearAgentHistory(owner: string) {
   return stateView(owner);
 }
 
-export async function sendAgentMessage(owner: string, text: string, file?: File, progress: AgentProgress = () => {}, cancel?: AbortSignal) {
+export async function sendAgentMessage(owner: string, text: string, file?: File, progress: AgentProgress = () => {}, cancel?: AbortSignal, expected?: ModelChoice) {
   const token = randomUUID();
   const serverKey = managedKey(owner);
   if (serverKey) {
@@ -97,7 +109,7 @@ export async function sendAgentMessage(owner: string, text: string, file?: File,
   const claimed = await pool.query<State>(`
     UPDATE ledger_assistant SET lease=$2,leased_until=now()+interval '2 minutes'
     WHERE owner=$1 AND ($3 OR credential IS NOT NULL) AND leased_until<=now()
-    RETURNING credential,preferences,messages,draft
+    RETURNING credential,preferences,selection,messages,draft
   `, [owner, token, Boolean(serverKey)]);
   const state = claimed.rows[0];
   if (!state) {
@@ -106,9 +118,14 @@ export async function sendAgentMessage(owner: string, text: string, file?: File,
   }
 
   try {
+    const selection = state.selection ?? defaultChoice(Boolean(serverKey));
+    if (expected && !isDeepStrictEqual(expected, selection)) {
+      throw new AgentError("Your model or reasoning changed elsewhere. Reload the chat before sending.", 409);
+    }
     const timeout = AbortSignal.timeout(95000);
     const signal = cancel ? AbortSignal.any([timeout, cancel]) : timeout;
     const { message, answer, draft } = await runAgent({
+      selection,
       owner, key: serverKey ?? unseal(owner, state.credential!), preferences: state.preferences, messages: state.messages,
       ownerInstructions: serverKey ? process.env.SADDLEBAG_AGENT_INSTRUCTIONS : undefined,
       previousDraft: state.draft, text, file, progress, signal,
@@ -118,7 +135,7 @@ export async function sendAgentMessage(owner: string, text: string, file?: File,
     const result = await pool.query<State>(`
       UPDATE ledger_assistant SET messages=$3,draft=$4,lease=NULL,leased_until='-infinity'
       WHERE owner=$1 AND lease=$2
-      RETURNING credential,preferences,messages,draft
+      RETURNING credential,preferences,selection,messages,draft
     `, [owner, token, JSON.stringify(messages), draft]);
     if (!result.rows[0]) throw new AgentError("This reply expired. Try again.", 409);
     return stateView(owner, result.rows[0]);
@@ -130,7 +147,7 @@ export async function sendAgentMessage(owner: string, text: string, file?: File,
 export function resolveAgentDraft(owner: string, id: string, approve: boolean) {
   return inTransaction(async connection => {
     const result = await connection.query<State>(`
-      SELECT credential,preferences,messages,draft,leased_until>now() AS busy
+      SELECT credential,preferences,selection,messages,draft,leased_until>now() AS busy
       FROM ledger_assistant WHERE owner=$1 FOR UPDATE
     `, [owner]);
     const state = result.rows[0];

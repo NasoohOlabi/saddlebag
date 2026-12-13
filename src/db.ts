@@ -57,6 +57,7 @@ export async function migrateLedger() {
       lease uuid,
       leased_until timestamptz NOT NULL DEFAULT '-infinity'
     );
+    ALTER TABLE ledger_assistant ADD COLUMN IF NOT EXISTS selection jsonb;
   `);
 }
 

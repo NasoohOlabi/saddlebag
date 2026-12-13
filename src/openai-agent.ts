@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { attachmentLimit, attachmentType } from "./agent-media.ts";
+import type { ModelChoice } from "./agent-models.ts";
 import { draftSchema, ledgerFingerprint, prepareDraft } from "./agent-draft.ts";
 import type { Draft } from "./agent-draft.ts";
 import { ledger } from "./db.ts";
 import { ledgerTools } from "./ledger-tools.ts";
 
-export const agentModel = "gpt-6.2-sol";
 const transcriptionModel = "gpt-transcribe";
 const api = "https://api.openai.com/v1";
 const maxToolRounds = 8;
@@ -16,7 +16,10 @@ export type ChatMessage = {
   text: string;
   attachment?: { name: string; kind: "image" | "audio"; transcript?: string };
 };
-export type AgentView = { managed: boolean; connected: boolean; preferences: string; messages: ChatMessage[]; draft: Omit<Draft, "fingerprint"> | null };
+export type AgentView = {
+  managed: boolean; connected: boolean; preferences: string; selection: ModelChoice;
+  messages: ChatMessage[]; draft: Omit<Draft, "fingerprint"> | null;
+};
 export type AgentProgress = (message: string) => void;
 
 export class AgentError extends Error {
@@ -57,8 +60,8 @@ async function openAI(key: string, path: string, signal: AbortSignal, body?: For
   return response.json();
 }
 
-export async function verifyOpenAIKey(key: string) {
-  await openAI(key, "/models/" + agentModel, AbortSignal.timeout(12000));
+export async function verifyOpenAIKey(key: string, model: ModelChoice["model"]) {
+  await openAI(key, "/models/" + model, AbortSignal.timeout(12000));
 }
 
 async function processMedia(file: File, key: string, signal: AbortSignal) {
@@ -100,6 +103,7 @@ const functionCall = z.object({ name: z.string(), call_id: z.string(), arguments
 const textOutput = z.object({ content: z.array(z.looseObject({ type: z.string() })) });
 
 export async function runAgent(options: {
+  selection: ModelChoice;
   owner: string; key: string; messages: ChatMessage[]; preferences: string; text: string; ownerInstructions?: string;
   file?: File; previousDraft: Draft | null; progress: AgentProgress; signal: AbortSignal;
 }) {
@@ -138,9 +142,9 @@ export async function runAgent(options: {
   for (let round = 0; round <= maxToolRounds; round++) {
     progress("Thinking…");
     const result = modelResponse.safeParse(await openAI(key, "/responses", signal, {
-      model: agentModel, store: false, include: ["reasoning.encrypted_content"], input,
+      model: options.selection.model, store: false, include: ["reasoning.encrypted_content"], input,
       tools, tool_choice: round === maxToolRounds ? "none" : "auto", parallel_tool_calls: false,
-      reasoning: { effort: "low" }, max_output_tokens: 3000,
+      reasoning: { effort: options.selection.effort }, max_output_tokens: 3000,
     }));
     if (!result.success || result.data.status !== "completed") {
       throw new AgentError("The agent couldn’t finish this reply. Try a shorter request.", 502);
