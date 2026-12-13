@@ -2,6 +2,8 @@
 
 An installable personal ledger with USD and new Syrian pound accounts, balance counts, income, expenses, and gold lots. Every account gets a private ledger and a JSON export.
 
+The frontend uses SolidStart in SPA mode. The build renders its public HTML shell once with scripts/shell.mjs. Hono serves that shell for direct links and keeps authentication, the ledger API, streaming chat and MCP on the same origin. Solid Router handles workspace navigation and browser history. The shared ledger refreshes after saves. Chat drafts and search stay in memory while switching pages and reset on a full refresh.
+
 ## Run locally
 
 Use Node.js 24 and PostgreSQL. Copy the example environment file, set an application secret of at least 32 characters, and point the database URL to a database the service can migrate.
@@ -16,6 +18,8 @@ npm run verify -- http://localhost:8080
 The verification creates two synthetic accounts and runs browser-API and MCP requests. Use a disposable database for this check.
 
 To run the agent verification with synthetic OpenAI responses, start the local server with `node --env-file=.env --import ./scripts/verify-agent.mjs src/server.ts`. Using the disposable database, run `node scripts/verify-agent.mjs http://localhost:8080`.
+
+For navigation regression tests, install Chromium and WebKit with `npx playwright install chromium webkit`, then run `node scripts/verify-navigation.mjs http://localhost:8080` against a disposable local instance. It creates two accounts, saves entries, mocks chat and exchange rates, and checks that navigation never requests a second document after authentication.
 
 The exchange-rate cache check runs with node scripts/verify-exchange.mjs against a disposable local PostgreSQL database whose name ends in _check. It simulates the market feed and checks that concurrent readers and failed refreshes share the same request limit.
 
@@ -32,7 +36,7 @@ Use a canonical HTTPS origin in production. Registrations are open by default. A
 
 ## Navigation
 
-Overview shows ledger totals by currency, cash flow and the five latest transactions. In Transactions, search by description, date, category, amount or account. Accounts compares ledger balances with physical counts and includes the USD/SYP converter. Gold holds purchases and quotes. Imported sheets opens the archive. Settings contains connections, security, export and sign-out. Use the menu on smaller screens. Each page has a direct URL, including /agent for Chat.
+Overview shows ledger totals by currency, cash flow and the five latest transactions. In Transactions, search by description, date, category, amount or account. Accounts groups ledger balances and physical counts by currency. Select an account to see its transactions, use Count to prefill a count, or swap currencies in the USD/SYP converter. Gold holds purchases and quotes. Imported sheets opens the archive. Settings contains connections, security, export and sign-out. On smaller screens, use the bottom tabs and More. Each page has a direct URL, including /agent for Chat.
 
 ## Agent
 

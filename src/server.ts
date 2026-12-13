@@ -177,12 +177,12 @@ app.post("/api/connections/consent-preview", async c => {
   return c.json({ name: client.rows[0]?.name || params.get("client_id"), history: params.get("scope")?.split(" ").includes(historyScope) });
 });
 
-app.get("/assets/*", serveStatic({ root: "./dist" }));
+app.get("/_build/assets/*", serveStatic({ root: "./dist/client" }));
 for (const path of ["/manifest.webmanifest", "/sw.js", "/icon-192.png", "/icon-512.png", "/mark.svg"]) {
-  app.get(path, serveStatic({ root: "./dist" }));
+  app.get(path, serveStatic({ root: "./dist/client" }));
 }
 for (const path of ["/sign-in", "/consent", "/activate", ...Object.keys(pages)]) {
-  app.get(path, serveStatic({ path: "./dist/index.html" }));
+  app.get(path, serveStatic({ path: "./dist/client/index.html" }));
 }
 app.onError((_error, c) => {
   if (_error instanceof AgentError) return c.json({ error: _error.message }, _error.status);

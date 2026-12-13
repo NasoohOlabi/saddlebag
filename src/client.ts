@@ -1,27 +1,38 @@
-import "@fontsource-variable/inter/index.css";
-import { Plus } from "lucide";
-import { balances, activity, bindSearch } from "./overview.ts";
-import { brand, icon, workspace } from "./navigation.ts";
-import { currentPage, pages } from "./routes.ts";
+import { brand } from "./navigation.ts";
+import { createSignal } from "solid-js";
 import { createAuthClient } from "better-auth/client";
 import { twoFactorClient } from "better-auth/client/plugins";
 import { oauthProviderClient } from "@better-auth/oauth-provider/client";
-import { showAgent } from "./agent-client.ts";
-import { showCashFlow } from "./cash-flow.ts";
 import { escape, money } from "./format.ts";
 import type { Archive, EntryRecord, GoldPosition, Transaction, summarize } from "./ledger.ts";
-import type { ExchangeRate } from "./exchange-rate.ts";
-import "./ui.css";
 
-const mount = document.querySelector<HTMLElement>("#app");
-if (!mount) throw new Error("Missing application root");
-const root = mount;
-const auth = createAuthClient({ plugins: [oauthProviderClient(), twoFactorClient()] });
-const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Damascus", dateStyle: "short" }).format(new Date());
+let root: HTMLElement;
+let signedIn: () => Promise<void>;
+export function access(element: HTMLElement, onLogin: () => Promise<void>) {
+  signedIn = onLogin;
+  root = element;
+  if (location.pathname === "/activate") activation();
+  else login();
+}
+
+export async function authorize(element: HTMLElement) {
+  root = element;
+  signedIn = async () => location.assign("/");
+  await consent();
+}
+
+export const [revision, refreshLedger] = createSignal(0);
+function saved() {
+  document.querySelector<HTMLDialogElement>("dialog.modal")?.close();
+  refreshLedger(value => value + 1);
+}
+
+export const auth = createAuthClient({ plugins: [oauthProviderClient(), twoFactorClient()] });
+export const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Damascus", dateStyle: "short" }).format(new Date());
 const currencyOptions = '<option value="USD">USD</option><option value="SYP">SYP (new)</option>';
 const karatOptions = '<option>21K</option><option>24K</option><option>22K</option><option>18K</option>';
 const accountField = '<label>Account<input name="account" list="accounts" maxlength="180" required></label>';
-const accountList = '<datalist id="accounts"><option>Cash USD</option><option>ShamCash</option><option>Cash SYP</option></datalist>';
+export const accountList = '<datalist id="accounts"><option>Cash USD</option><option>ShamCash</option><option>Cash SYP</option></datalist>';
 const dateField = (label: string, required = true, value = today()) =>
   '<label>' + label + '<input type="date" name="date" value="' + value + '"' + (required ? " required" : "") + '></label>';
 const amountField = (label: string, required = true, value: number | "" = "") =>
@@ -29,8 +40,8 @@ const amountField = (label: string, required = true, value: number | "" = "") =>
   value + '"' + (required ? " required" : "") + "></label>";
 const formValue = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
 
-function api<T = unknown>(url: string, method?: string, data?: unknown): Promise<T>;
-async function api(url: string, method = "GET", data?: unknown): Promise<unknown> {
+export function api<T = unknown>(url: string, method?: string, data?: unknown): Promise<T>;
+export async function api(url: string, method = "GET", data?: unknown): Promise<unknown> {
   const result = await fetch(url, {
     method,
     cache: "no-store",
@@ -49,7 +60,7 @@ function feedback(message: string, container: ParentNode = root) {
   if (status) status.textContent = message;
 }
 
-function bindForm(container: ParentNode, onSubmit: (data: FormData) => Promise<void>) {
+export function bindForm(container: ParentNode, onSubmit: (data: FormData) => Promise<void>) {
   const form = container.querySelector("form");
   form?.addEventListener("submit", async event => {
     event.preventDefault();
@@ -81,7 +92,7 @@ function afterAuth(data: unknown) {
   } else if (data && typeof data === "object" && "url" in data && typeof data.url === "string" && "redirect" in data && data.redirect) {
     location.assign(data.url);
   } else {
-    location.assign(currentPage(location.pathname));
+    void signedIn();
   }
 }
 
@@ -160,45 +171,24 @@ async function consent() {
   root.querySelector("#deny")?.addEventListener("click", () => void decide(false).catch(error => feedback(error.message)));
 }
 
-type Dashboard = { entries: EntryRecord[] } & ReturnType<typeof summarize>;
+export type Dashboard = { entries: EntryRecord[] } & ReturnType<typeof summarize>;
 type EntryKind = "transaction" | "balance" | "gold" | "quote";
 
-function accountTable({ balances, book }: Dashboard) {
-  const key = ({ account, currency }: { account: string; currency: string }) => JSON.stringify([account, currency]);
-  const counts = new Map(balances.map(balance => [key(balance), balance]));
-  const totals = new Map(book.map(balance => [key(balance), balance]));
-  const accounts = new Map([...balances, ...book].map(balance => [key(balance), balance.account]));
-  if (!accounts.size) return '<p class="muted">Add a transaction or record a cash count.</p>';
-
-  const rows = [...accounts].map(([id, account]) => {
-    const total = totals.get(id);
-    const count = counts.get(id);
-    const ledgerAmount = total ? '<strong>' + (total.includesEstimate ? '<abbr title="Includes estimated amounts">≈</abbr> ' : '') +
-      money(total.currency, total.amount) + '</strong>' : '—';
-    const countedAmount = count ? money(count.currency, count.amount) + '<br><small><time datetime="' + count.date + '">' +
-      count.date + '</time></small>' : '—';
-    return '<tr><th scope="row">' + escape(account) + '</th><td class="num">' + ledgerAmount +
-      '</td><td class="num">' + countedAmount + '</td></tr>';
-  }).join("");
-  return '<div class="scroll"><table class="cash-balances"><thead><tr><th scope="col">Account</th>' +
-    '<th scope="col" class="num">Ledger balance</th><th scope="col" class="num">Last count</th></tr></thead><tbody>' +
-    rows + '</tbody></table></div>';
-}
-
-function dialog(title: string, contents: string, button = "") {
-  root.querySelector("dialog")?.remove();
+export function dialog(title: string, contents: string, button = "") {
+  document.querySelector("dialog.modal")?.remove();
   const box = document.createElement("dialog");
   box.innerHTML = '<div class="section-head"><h2>' + title + '</h2><button class="secondary" type="button" data-close>Close</button></div>' +
     (button ? '<form>' + contents + '<div class="actions"><button type="submit">' + button + '</button></div></form>' : contents) +
     '<p class="feedback" role="status"></p>';
-  root.append(box);
+  box.className = "modal";
+  document.body.append(box);
   box.querySelector("[data-close]")?.addEventListener("click", () => box.close());
   box.addEventListener("close", () => box.remove());
   box.showModal();
   return box;
 }
 
-function goldPosition({ id, lot, quote, valueUsd, changeUsd }: GoldPosition) {
+export function goldPosition({ id, lot, quote, valueUsd, changeUsd }: GoldPosition) {
   const cost = lot.costUsd === null ? "Unknown" : (lot.approximate ? "≈ " : "") + money("USD", lot.costUsd);
   const acquired = lot.purchasedOn ? 'Bought ' + lot.purchasedOn : 'Purchase date unknown · recorded ' + lot.recordedOn;
   const value = valueUsd === null ? "No quote" : money("USD", valueUsd);
@@ -216,134 +206,20 @@ function goldPosition({ id, lot, quote, valueUsd, changeUsd }: GoldPosition) {
     (lot.note ? '<p class="muted">' + escape(lot.note) + '</p>' : "") + '</article>';
 }
 
-async function showExchangeRate(section: HTMLElement) {
-  try {
-    const { source, quote, stale } = await api<ExchangeRate>("/api/exchange-rate");
-    if (!quote) {
-      section.textContent = "The SP Today rate is unavailable.";
-      return;
-    }
-
-    const checked = new Intl.DateTimeFormat("en", {
-      dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Damascus",
-    }).format(new Date(quote.fetchedAt));
-    section.innerHTML = '<div class="exchange-quotes"><span>Sell 1 USD <strong>' + money("SYP", quote.buySypPerUsd) +
-      '</strong></span><span>Buy 1 USD <strong>' + money("SYP", quote.sellSypPerUsd) + '</strong></span></div>' +
-      '<p class="muted"><a href="' + escape(source) + '" target="_blank" rel="noopener noreferrer">SP Today</a> · General market · New SYP · ' +
-      (stale ? "Saved quote checked " : "Checked ") + escape(checked) + ' Damascus time</p>' +
-      '<details class="section-sub"><summary>Convert an amount</summary><div class="pair section-sub">' +
-      '<label>Direction<select><option value="sell">Sell USD for SYP</option><option value="buy">Buy USD with SYP</option></select></label>' +
-      '<label>Amount to exchange<input type="number" step="any" min="0" max="1000000000000" inputmode="decimal"></label></div>' +
-      '<p class="section-sub"><output aria-live="polite"></output></p></details>';
-
-    const direction = section.querySelector("select");
-    const input = section.querySelector("input");
-    const result = section.querySelector("output");
-    if (!direction || !input || !result) return;
-    const convert = () => {
-      if (!input.value || !input.validity.valid) {
-        result.value = "";
-      } else if (direction.value === "sell") {
-        result.value = "Estimated " + money("SYP", input.valueAsNumber * quote.buySypPerUsd);
-      } else {
-        result.value = "Estimated " + money("USD", input.valueAsNumber / quote.sellSypPerUsd);
-      }
-    };
-    input.addEventListener("input", convert);
-    direction.addEventListener("change", convert);
-  } catch {
-    section.textContent = "The SP Today rate is unavailable.";
-  }
+export function removeEntry(id: string) {
+  const box = dialog("Delete this entry?", "<p>This will remove it from your ledger.</p>", "Delete entry");
+  bindForm(box, async () => { await api("/api/entries/" + id, "DELETE"); saved(); });
 }
 
-async function render() {
-  const session = await auth.getSession();
-  if (!session.data) { login(); return; }
-  if (location.pathname === "/consent") { await consent(); return; }
-  const path = currentPage(location.pathname);
-  const page = workspace(root, path, session.data.user.name);
-  if (path === "/agent") return showAgent(page, api, dialog, bindForm);
-  const heading = (actions = "") => '<div class="intro"><h1>' + pages[path] + '</h1><div class="actions">' + actions + '</div></div>';
-  if (path === "/imports") {
-    page.innerHTML = '<main class="wrap">' + heading() + '<section class="panel"></section></main>';
-    return showArchives(page.querySelector("section")!);
-  }
-  if (path === "/settings") {
-    page.innerHTML = '<main class="wrap">' + heading() + '<section class="panel preferences">' +
-      '<div><div><h2>Connections</h2><p>Telegram and MCP clients</p></div><button class="secondary" data-connections>Manage</button></div>' +
-      '<div><div><h2>Security</h2><p>Two-factor authentication</p></div><button class="secondary" data-security>Manage</button></div>' +
-      '<div><div><h2>Ledger data</h2><p>Download a JSON backup</p></div><a class="button secondary" href="/api/export">Export</a></div>' +
-      '<div><strong>' + escape(session.data.user.email) + '</strong><button class="secondary" data-logout>Sign out</button></div></section></main>';
-    root.querySelector("[data-logout]")?.addEventListener("click", async () => {
-      const { error } = await auth.signOut();
-      if (error) dialog("Couldn’t sign out", "<p>Try again.</p>");
-      else location.assign("/sign-in");
-    });
-    root.querySelector("[data-connections]")?.addEventListener("click", () => void connections().catch(error => dialog("Connections", "<p>" + escape(error.message) + "</p>")));
-    root.querySelector("[data-security]")?.addEventListener("click", () => security(Boolean(session.data?.user.twoFactorEnabled)));
-    return;
-  }
-  const data = await api<Dashboard>("/api/dashboard");
-  const transactions = data.entries.flatMap(({ id, entry }) => entry.kind === "transaction" ? [{ id, entry }] : [])
-    .sort((a, b) => b.entry.date.localeCompare(a.entry.date));
-  const pending = data.entries.flatMap(({ id, entry }) => entry.kind === "pendingIncome" ? [{ id, entry }] : []);
-  const inbox = pending.map(({ id, entry }) =>
-    '<section class="panel pending"><div class="section-head"><h2>' + escape(entry.description) + '</h2><strong>' + money(entry.currency, entry.amount) +
-    '</strong></div><p>' + escape(entry.note || "Enter the date received and the account.") +
-    '</p><div class="actions section-sub"><button class="secondary" data-settle="' + id + '">Record payment</button></div></section>').join("");
-  const add = '<button data-add="transaction">' + icon(Plus) + 'Add transaction</button>';
-  let view: string;
-  switch (path) {
-    case "/accounts":
-      view = heading('<button data-add="balance">Count cash</button>') +
-        '<section class="panel">' + accountTable(data) + '</section>' +
-        '<section class="panel"><div class="section-head"><h2>USD / SYP exchange</h2></div><div id="exchange-rate">Checking the rate…</div></section>';
-      break;
-    case "/gold":
-      view = heading('<button class="secondary" data-add="quote">Add quote</button><button data-add="gold">Add gold</button>') +
-        '<section class="panel">' + (data.gold.map(goldPosition).join("") || '<p class="muted">Add a gold purchase to track its resale value.</p>') + '</section>';
-      break;
-    case "/transactions":
-      view = heading(add) + inbox + activity(transactions, false);
-      break;
-    case "/":
-      view = heading(add) + balances(data.book) + inbox +
-        '<section class="panel" id="cash-flow" aria-labelledby="cash-flow-title"></section>' + activity(transactions, true);
-  }
-  page.innerHTML = '<main class="wrap">' + accountList + view + '</main>';
-  bindSearch(page);
-
-  root.querySelectorAll<HTMLButtonElement>("[data-add]").forEach(button => button.addEventListener("click", () => {
-    const kind = button.dataset.add;
-    if (kind === "transaction") transactionDialog();
-    else if (kind === "balance" || kind === "gold" || kind === "quote") addDialog(kind);
-  }));
-  root.querySelectorAll<HTMLButtonElement>("[data-edit]").forEach(button => button.addEventListener("click", () => {
-    const record = transactions.find(row => row.id === button.dataset.edit);
-    if (record) transactionDialog(record);
-  }));
-  root.querySelectorAll<HTMLButtonElement>("[data-delete]").forEach(button => button.addEventListener("click", () => {
-    const id = button.dataset.delete;
-    if (!id) return;
-    const box = dialog("Delete this entry?", "<p>This will remove it from your ledger.</p>", "Delete entry");
-    bindForm(box, async () => { await api("/api/entries/" + id, "DELETE"); await render(); });
-  }));
-  root.querySelectorAll<HTMLButtonElement>("[data-settle]").forEach(button => button.addEventListener("click", () => {
-    const id = button.dataset.settle;
-    if (!id) return;
-    const box = dialog("Record payment", dateField("Date received", true, "") + accountField, "Record payment");
-    bindForm(box, async form => {
-      await api("/api/entries/" + id + "/settle", "POST", { date: formValue(form, "date"), account: formValue(form, "account") });
-      await render();
-    });
-  }));
-  const cashFlow = root.querySelector<HTMLElement>("#cash-flow");
-  if (cashFlow) showCashFlow(cashFlow, transactions.map(({ entry }) => entry), today().slice(0, 7));
-  const rates = root.querySelector<HTMLElement>("#exchange-rate");
-  if (rates) void showExchangeRate(rates);
+export function settle(id: string) {
+  const box = dialog("Record payment", dateField("Date received", true, "") + accountField, "Record payment");
+  bindForm(box, async form => {
+    await api("/api/entries/" + id + "/settle", "POST", { date: formValue(form, "date"), account: formValue(form, "account") });
+    saved();
+  });
 }
 
-function transactionDialog(record?: { id: string; entry: Transaction }) {
+export function transactionDialog(record?: { id: string; entry: Transaction }) {
   const previous = record?.entry;
   const options = (values: [string, string][], selected: string) => values.map(([value, name]) =>
     '<option value="' + value + '"' + (value === selected ? " selected" : "") + '>' + name + '</option>').join("");
@@ -390,11 +266,11 @@ function transactionDialog(record?: { id: string; entry: Transaction }) {
     };
     if (record) await api("/api/entries/" + record.id, "PATCH", { previous, updated });
     else await api("/api/entries", "POST", updated);
-    await render();
+    saved();
   });
 }
 
-function addDialog(kind: Exclude<EntryKind, "transaction">) {
+export function addDialog(kind: Exclude<EntryKind, "transaction">, preset?: {account: string; currency: string}) {
   const titles = { balance: "Count cash", gold: "Add gold purchase", quote: "Add a dealer buyback quote" };
   const currencyField = '<label>Currency<select name="currency">' + currencyOptions + '</select></label>';
   const karatField = '<label>Karat<select name="karat">' + karatOptions + '</select></label>';
@@ -409,6 +285,10 @@ function addDialog(kind: Exclude<EntryKind, "transaction">) {
       '<label>Source URL, if available<input type="url" name="source"></label>',
   };
   const box = dialog(titles[kind], fields[kind], "Save");
+  if (preset) {
+    box.querySelector<HTMLInputElement>('[name="account"]')!.value = preset.account;
+    box.querySelector<HTMLSelectElement>('[name="currency"]')!.value = preset.currency;
+  }
   bindForm(box, async form => {
     const value = (key: string) => formValue(form, key);
     const amount = Number(value("amount"));
@@ -421,11 +301,11 @@ function addDialog(kind: Exclude<EntryKind, "transaction">) {
       quote: { ...base, karat: value("karat"), usdPerGram: amount, source: value("source") || undefined },
     };
     await api("/api/entries", "POST", input[kind]);
-    await render();
+    saved();
   });
 }
 
-async function showArchives(content: HTMLElement) {
+export async function showArchives(content: HTMLElement) {
   content.innerHTML = '<p class="muted">Loading imports…</p>';
   try {
     const sheets = await api<Archive[]>("/api/archive");
@@ -438,7 +318,7 @@ async function showArchives(content: HTMLElement) {
   }
 }
 
-async function connections() {
+export async function connections() {
   const state = await api<{ telegramEnabled: boolean; telegramLinked: boolean; mcpClients: { id: string; name: string }[] }>("/api/connections");
   const bot = state.telegramEnabled
     ? '<button data-telegram class="secondary">' + (state.telegramLinked ? "Unlink Telegram" : "Link Telegram") + '</button>'
@@ -474,7 +354,7 @@ async function connections() {
   });
 }
 
-function security(enabled: boolean) {
+export function security(enabled: boolean) {
   const box = dialog("Account security", '<p>Authenticator protection is ' + (enabled ? "on" : "off") + '.</p>' +
     '<div class="actions section-sub"><button class="secondary" data-password>Change password</button>' +
     (!enabled ? '<button class="secondary" data-totp>Set up authenticator</button>' : "") + '</div>');
@@ -505,9 +385,3 @@ function security(enabled: boolean) {
     });
   });
 }
-
-if (location.pathname === "/activate") activation();
-else void render().catch(() => {
-  root.innerHTML = '<main class="wrap"><h1>Couldn’t open your ledger</h1><p class="section-sub"><a href="/">Try again</a></p></main>';
-});
-if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => {});

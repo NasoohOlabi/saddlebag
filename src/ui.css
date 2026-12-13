@@ -22,7 +22,7 @@ h3 { font-size: .94rem; }
 small, .muted, .preferences p { color: var(--soft); font-size: .84rem; }
 .loading { padding: 2rem; }
 button, input, select { font: inherit; }
-button, .button, .actions, .inline, .intro, .identity, .profile, nav a, .brand, .section-head a, .balances a {
+button, .button, .actions, .inline, .intro, .identity, .profile, aside nav a, .brand, .section-head a, .balances a {
   display: inline-flex; gap: .55rem; align-items: center;
 }
 button, .button {
@@ -33,7 +33,7 @@ button, .button {
 button:hover, .button:hover { background: #084c40; }
 button.secondary, .button.secondary { color: var(--ink); background: white; border-color: var(--line); }
 button.text { background: transparent; padding: .5rem; color: var(--soft); }
-button.secondary:hover, .button.secondary:hover, button.text:hover, nav a:hover, .profile:hover { background: #eff4f3; }
+button.secondary:hover, .button.secondary:hover, button.text:hover, aside nav a:hover, .profile:hover { background: #eff4f3; }
 button:disabled { opacity: .48; cursor: default; }
 a { color: var(--dark); text-underline-offset: .25em; font-weight: 560; text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -48,11 +48,10 @@ aside {
 .identity { justify-content: space-between; margin: 0 .6rem 2.4rem; }
 .brand { color: var(--ink); font-size: 1.22rem; font-weight: 700; letter-spacing: -.04em; }
 .brand img { width: 36px; }
-nav { display: grid; gap: .32rem; margin-bottom: auto; }
-nav a, .profile { border-radius: 10px; padding: .8rem .9rem; color: #536462; gap: .8rem; font-weight: 510; }
-nav a:hover, .brand:hover, .profile:hover { text-decoration: none; }
-nav a[aria-current] { color: var(--dark); background: var(--mint); font-weight: 640; }
-nav a[href="/agent"] { margin-top: 1rem; }
+aside nav { display: grid; gap: .32rem; margin-bottom: auto; }
+aside nav a, .profile { border-radius: 10px; padding: .8rem .9rem; color: #536462; gap: .8rem; font-weight: 510; }
+aside nav a:hover, .brand:hover, .profile:hover { text-decoration: none; }
+aside nav a[aria-current] { color: var(--dark); background: var(--mint); font-weight: 640; }
 .profile { margin-top: 2rem; padding-inline: .5rem; }
 .profile span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .profile b, .activity i { display: grid; place-items: center; border-radius: 50%; width: 36px; height: 36px; flex: none; background: var(--mint); color: var(--dark); }
@@ -76,7 +75,7 @@ nav a[href="/agent"] { margin-top: 1rem; }
 .activity li:last-child { padding-bottom: 0; }
 .activity li > div:first-of-type { flex: 1; }
 .activity small { display: block; margin-top: .18rem; }
-.activity li span { width: 18%; color: var(--soft); font-size: .83rem; }
+.activity li > span { width: 18%; color: var(--soft); font-size: .83rem; }
 .activity b { width: 22%; text-align: right; font-variant-numeric: tabular-nums; }
 .activity i.out { background: #fcf1e4; color: #a36323; }
 .tools { display: flex; }
@@ -181,7 +180,7 @@ dialog.drawer { padding: 0; margin: 0; width: min(86vw, 290px); max-height: 100d
   .menu { position: absolute; z-index: 1; left: .35rem; top: .65rem; }
   .wrap { padding: .65rem .95rem 3rem; }
   .intro { margin-bottom: 1rem; }
-  .intro h1 { margin-left: 2.65rem; line-height: 44px; }
+  .intro h1 { margin-left: 0; line-height: 44px; }
   .intro .actions { margin-left: auto; }
   .panel, .balances { padding: 1rem; border-radius: 14px; }
   input, select, textarea { font-size: 1rem; }
@@ -202,5 +201,4 @@ dialog.drawer { padding: 0; margin: 0; width: min(86vw, 290px); max-height: 100d
   .flow-table th { font-size: .76rem; }
   .intro button { padding-inline: .65rem; font-size: .81rem; }
   .preferences > div { flex-wrap: wrap; }
-  .cash-balances td, .cash-balances tbody th { font-size: .8rem; white-space: normal; }
 }

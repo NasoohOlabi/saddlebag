@@ -100,7 +100,7 @@ async function streamReply(form: FormData, signal: AbortSignal, progress: (text:
   throw new Error("The connection dropped before the agent replied. Try again.");
 }
 
-export async function showAgent(root: HTMLElement, api: API, dialog: Dialog, bindForm: BindForm) {
+export async function showAgent(root: HTMLElement, api: API, dialog: Dialog, bindForm: BindForm, changed: () => void) {
   let state = await api<AgentView>("/api/agent");
   let attachment: File | undefined;
   let previewUrl = "";
@@ -260,6 +260,7 @@ export async function showAgent(root: HTMLElement, api: API, dialog: Dialog, bin
     });
   });
 
+  let scrollOnResume = false;
   function draw(scroll = true) {
     creditButton.hidden = !state.connected;
     showChoice();
@@ -281,7 +282,8 @@ export async function showAgent(root: HTMLElement, api: API, dialog: Dialog, bin
       '</div><div class="actions"><button type="button" data-approve>Save to ledger</button>' +
       '<button class="secondary" type="button" data-discard>Discard</button></div></details>' : "";
 
-    if (scroll) timeline.scrollTop = timeline.scrollHeight;
+    if (scroll && root.hidden) scrollOnResume = true;
+    else if (scroll) timeline.scrollTop = timeline.scrollHeight;
     controls();
   }
 
@@ -359,6 +361,7 @@ export async function showAgent(root: HTMLElement, api: API, dialog: Dialog, bin
     controls();
     try {
       state = await api("/api/agent/draft/" + state.draft.id, "POST", { approve });
+      if (approve) changed();
       feedback.textContent = "";
       draw();
     } catch (error) { report(error); }
@@ -390,6 +393,7 @@ export async function showAgent(root: HTMLElement, api: API, dialog: Dialog, bin
     let media: MediaStream | undefined;
     try {
       media = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (root.hidden) { media.getTracks().forEach(track => track.stop()); return; }
       const format = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"].find(type => MediaRecorder.isTypeSupported(type));
       const active = new MediaRecorder(media, format ? { mimeType: format } : undefined);
       const chunks: Blob[] = [];
@@ -460,6 +464,23 @@ export async function showAgent(root: HTMLElement, api: API, dialog: Dialog, bin
     }
   });
 
+  root.addEventListener("resume-chat", async () => {
+    if (scrollOnResume) {
+      timeline.scrollTop = timeline.scrollHeight;
+      scrollOnResume = false;
+    }
+    const before = state;
+    if (sending || reviewing || savingChoice) return;
+    const latest = await api<AgentView>("/api/agent").catch(() => null);
+    if (!latest || state !== before || sending || reviewing || savingChoice) return;
+    const updated = JSON.stringify(latest.messages) !== JSON.stringify(before.messages);
+    state = latest;
+    draw(updated);
+  });
+  root.addEventListener("pause-chat", () => {
+    if (recorder?.state === "recording") recorder.stop();
+    if ("speechSynthesis" in window) speechSynthesis.cancel();
+  });
   window.addEventListener("pagehide", () => {
     if (recorder?.state === "recording") recorder.stop();
     if ("speechSynthesis" in window) speechSynthesis.cancel();
@@ -468,7 +489,7 @@ export async function showAgent(root: HTMLElement, api: API, dialog: Dialog, bin
   const viewport = window.visualViewport;
   const frame = root.querySelector<HTMLElement>(".agent-frame")!;
   viewport?.addEventListener("resize", () => {
-    if (viewport.scale === 1) frame.style.height = viewport.height + "px";
+    if (viewport.scale === 1) frame.style.height = "calc(" + viewport.height + "px - var(--tabs))";
   });
   draw();
 }
