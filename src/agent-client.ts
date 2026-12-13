@@ -89,7 +89,8 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
   let reviewing = false;
 
   root.innerHTML = '<div class="agent-frame"><header class="bar"><div class="bar-inner">' + brand +
-    '<nav aria-label="Agent"><a class="button secondary" href="/">Ledger</a><button type="button" class="secondary" data-settings>Settings</button></nav>' +
+    '<nav aria-label="Agent"><a class="button secondary" href="/">Ledger</a>' +
+    (state.managed ? "" : '<button type="button" class="secondary" data-settings>Settings</button>') + '</nav>' +
     '</div></header><main class="agent-main"><div class="agent-heading"><div><h1>Agent</h1><p>GPT-6.2 Sol</p></div>' +
     '<button type="button" class="secondary" data-clear>Clear chat</button></div>' +
     '<div class="agent-timeline"><div class="agent-content"><div class="agent-messages" role="log" aria-label="Conversation"></div>' +
@@ -102,6 +103,7 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
     '<div class="agent-media"><button type="button" class="secondary" data-stop hidden>Stop reply</button>' +
     '<button type="submit" data-send>Send <span aria-hidden="true">↑</span></button></div></div></form>' +
     '<div class="agent-connect" hidden><button type="button" data-connect>Connect OpenAI</button><small>Your key is stored encrypted. Chat and attachments are sent to OpenAI.</small></div>' +
+    (state.managed ? '<small>OpenAI receives your messages, attachments and relevant ledger data.</small>' : "") +
     '</div></main></div>';
 
   const form = root.querySelector<HTMLFormElement>(".agent-composer")!;

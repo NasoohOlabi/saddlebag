@@ -32,7 +32,9 @@ Use a canonical HTTPS origin in production. Registrations are open by default. A
 
 ## Agent
 
-Sign in, open **Agent**, and connect your OpenAI API key in Settings. Each account supplies its own key. The server verifies access to GPT-6.2 Sol, encrypts the key with a key derived from AUTH_SECRET, and keeps it server-side. Rotating AUTH_SECRET requires users to connect their keys again. A key needs Responses and model-read permissions, plus audio transcription permissions for voice messages.
+For a server-managed account, set `OPENAI_API_KEY` and `OPENAI_OWNER_ID` on the web service. Use the existing account’s immutable user ID. Only that account uses the server key, including its linked Telegram chat. Set `SADDLEBAG_AGENT_INSTRUCTIONS` for private guidance specific to this account. The chat opens directly with these settings. Keep all three values outside source control.
+
+Other accounts can open **Agent** and connect an OpenAI API key in Settings. The server verifies access to GPT-6.2 Sol, encrypts the key with a key derived from AUTH_SECRET, and keeps it server-side. Rotating AUTH_SECRET requires those users to connect their keys again. A key needs Responses and model-read permissions, plus audio transcription permissions for voice messages.
 
 Ask about salary, spending, balances, gold, archived sheets or exchange quotes. Attach or paste an image, upload audio, or record a voice message. Uploads accept JPEG, PNG, WebP and common audio formats up to 8 MB per message. OpenAI receives the input and ledger data requested by the model. The Responses calls use `store: false`. Saddlebag retains a rolling transcript and any voice transcription. Original attachments are discarded after processing. Clear the chat from Agent, or set standing preferences in Settings.
 

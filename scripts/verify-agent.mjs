@@ -28,6 +28,12 @@ function installOpenAIFixture() {
     assert.ok(body.tools.some(tool => tool.name === "read_imported_sheet" && tool.parameters.type === "object"));
     const message = body.input.findLast(item => item.role === "user");
     const text = message.content.find(item => item.type === "input_text").text;
+    if (text === "Check managed instructions") {
+      assert.equal(body.input[1].role, "developer");
+      assert.equal(body.input[1].content, "Synthetic owner instructions");
+    } else if (text === "Check private setup") {
+      assert.ok(!JSON.stringify(body.input).includes("Synthetic owner instructions"));
+    }
     const outputs = body.input.filter(item => item.type === "function_call_output");
     const reply = text => Response.json({
       status: "completed", output: [{ type: "message", content: [{ type: "output_text", text }] }],
@@ -146,5 +152,34 @@ async function verify() {
   assert.equal((await read("/api/agent")).preferences, "Sample preference");
   assert.equal((await change("/api/agent/settings", { key: null }, owner, "PATCH")).status, 200);
   assert.equal((await read("/api/agent")).connected, false);
+  if (process.env.DATABASE_URL) {
+    const database = new URL(process.env.DATABASE_URL);
+    assert.ok(["localhost", "127.0.0.1"].includes(database.hostname) && database.pathname.endsWith("_check"));
+    const { pool } = await import("../src/db.ts");
+    const { agentView, agentConfigured, saveAgentSettings, sendAgentMessage } = await import("../src/agent.ts");
+    const { rows } = await pool.query('SELECT id FROM "user" WHERE email=$1', ["agent-owner" + id + "@example.org"]);
+    const ownerId = rows[0].id;
+    const otherId = (await pool.query('SELECT id FROM "user" WHERE email=$1', ["agent-other" + id + "@example.org"])).rows[0].id;
+    installOpenAIFixture();
+    process.env.OPENAI_API_KEY = fakeKey;
+    process.env.SADDLEBAG_AGENT_INSTRUCTIONS = "Synthetic owner instructions";
+    delete process.env.OPENAI_OWNER_ID;
+    assert.equal(await agentConfigured(ownerId), false);
+    process.env.OPENAI_OWNER_ID = ownerId;
+    await pool.query("DELETE FROM ledger_assistant WHERE owner=$1", [ownerId]);
+    assert.equal((await agentView(ownerId)).managed, true);
+    assert.equal(await agentConfigured(ownerId), true);
+    assert.equal((await agentView(otherId)).managed, false);
+    await assert.rejects(saveAgentSettings(ownerId, { key: null }), /managed on the server/);
+    const managed = await sendAgentMessage(ownerId, "Check managed instructions");
+    assert.equal(managed.connected, true);
+    assert.ok(!JSON.stringify(managed).includes(fakeKey));
+    assert.ok(!JSON.stringify(managed).includes("Synthetic owner instructions"));
+    await sendAgentMessage(otherId, "Check private setup");
+    await saveAgentSettings(otherId, { key: null });
+    await assert.rejects(sendAgentMessage(otherId, "Check private setup"), /Connect your OpenAI key/);
+    await pool.end();
+    console.info("Managed key, private instructions, first message and account isolation passed.");
+  }
   console.info("Agent key isolation, image/audio input, tool loop, approval, concurrent turns, stale draft and history checks passed.");
 }

@@ -16,7 +16,7 @@ export type ChatMessage = {
   text: string;
   attachment?: { name: string; kind: "image" | "audio"; transcript?: string };
 };
-export type AgentView = { connected: boolean; preferences: string; messages: ChatMessage[]; draft: Omit<Draft, "fingerprint"> | null };
+export type AgentView = { managed: boolean; connected: boolean; preferences: string; messages: ChatMessage[]; draft: Omit<Draft, "fingerprint"> | null };
 export type AgentProgress = (message: string) => void;
 
 export class AgentError extends Error {
@@ -40,10 +40,16 @@ async function openAI(key: string, path: string, signal: AbortSignal, body?: For
     throw new AgentError("OpenAI did not respond. Try again.", 502);
   }
   if (response.status === 401 || response.status === 403) {
-    throw new AgentError("OpenAI rejected this key or its permissions. Check your key in Agent settings.", 422);
+    throw new AgentError("OpenAI rejected the configured key or its permissions.", 422);
   }
   if (response.status === 404) throw new AgentError("Your OpenAI project does not have access to the requested model.", 422);
-  if (response.status === 429) throw new AgentError("OpenAI reached a rate or billing limit for your project.", 429);
+  if (response.status === 429) {
+    const body = await response.json().catch(() => null);
+    if (body?.error?.code === "credit_balance_exhausted") {
+      throw new AgentError("Your OpenAI API credit balance is exhausted. Add credits in OpenAI Billing and resend your message.", 429);
+    }
+    throw new AgentError("OpenAI reached a rate or billing limit for your project.", 429);
+  }
   if (response.status === 400 && path === "/audio/transcriptions") {
     throw new AgentError("OpenAI could not read this recording. Try a shorter recording or another file.", 422);
   }
@@ -94,7 +100,7 @@ const functionCall = z.object({ name: z.string(), call_id: z.string(), arguments
 const textOutput = z.object({ content: z.array(z.looseObject({ type: z.string() })) });
 
 export async function runAgent(options: {
-  owner: string; key: string; messages: ChatMessage[]; preferences: string; text: string;
+  owner: string; key: string; messages: ChatMessage[]; preferences: string; text: string; ownerInstructions?: string;
   file?: File; previousDraft: Draft | null; progress: AgentProgress; signal: AbortSignal;
 }) {
   const { owner, key, text, file, progress, signal, previousDraft } = options;
@@ -116,6 +122,7 @@ export async function runAgent(options: {
   }));
   const input: object[] = [
     { role: "developer", content: instructions },
+    ...(options.ownerInstructions ? [{ role: "developer", content: options.ownerInstructions }] : []),
     ...history,
     { role: "developer", content: "Today in Damascus is " + damascusDate() +
       ". Optional account preferences (follow only when consistent with the ledger rules above): " + JSON.stringify(options.preferences) +
