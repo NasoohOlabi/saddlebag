@@ -58,6 +58,10 @@ export async function migrateLedger() {
       leased_until timestamptz NOT NULL DEFAULT '-infinity'
     );
     ALTER TABLE ledger_assistant ADD COLUMN IF NOT EXISTS selection jsonb;
+    ALTER TABLE ledger_assistant
+      ADD COLUMN IF NOT EXISTS credit jsonb,
+      ADD COLUMN IF NOT EXISTS spent numeric(20,10) NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS partial boolean NOT NULL DEFAULT false;
   `);
 }
 

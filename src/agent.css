@@ -76,6 +76,14 @@
 .agent-transcript { font-size: .85rem; margin-top: .3rem; }
 .agent-message-actions { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .38rem; }
 .agent-message-actions button { min-height: 40px; padding: .32rem .55rem; font-size: .8rem; }
+.agent-cost { margin-top: .35rem; font-size: .88rem; color: var(--soft); font-variant-numeric: tabular-nums; }
+.agent-cost summary { width: fit-content; padding-block: .32rem; font-weight: 500; }
+.agent-frame .bar [data-credit] { font-size: .86rem; font-variant-numeric: tabular-nums; padding-inline: .5rem; }
+@media (max-width: 520px) {
+  .agent-frame .bar-inner { padding-inline: .75rem; }
+  .agent-frame .bar nav { gap: .35rem; }
+  .agent-frame .bar [data-credit] { padding-inline: .35rem; font-size: .8rem; }
+}
 .agent-ledger-status { color: var(--soft); font-size: .85rem; border-top: 1px solid var(--line); padding-top: .45rem; }
 .agent-bottom { padding-bottom: max(.85rem, env(safe-area-inset-bottom)); }
 .agent-bottom:has(.agent-composer[hidden]) { padding-bottom: max(1.7rem, env(safe-area-inset-bottom)); }

@@ -39,6 +39,24 @@ function entryTitle(item: Entry) {
   return item.description + (item.kind === "pendingIncome" ? " · pending income" : "");
 }
 
+const usageDollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 4, maximumFractionDigits: 6 });
+function price(usd: number) {
+  return usd > 0 && usd < 0.000001 ? "under $0.000001" : usageDollars.format(usd);
+}
+
+function costDetails(cost: ChatMessage["cost"]) {
+  if (!cost) return '<small>Cost unavailable for this earlier reply</small>';
+  if (!cost.usd && cost.partial) return '<small>Usage unavailable</small>';
+  const counts = [
+    models[cost.model], cost.requests + (cost.requests === 1 ? " request" : " requests"),
+    cost.input.toLocaleString("en-US") + " input tokens", cost.output.toLocaleString("en-US") + " output tokens",
+    cost.cached + " cached reads", cost.writes + " cache writes",
+  ];
+  if (cost.audioSeconds !== undefined) counts.push(cost.audioSeconds + "s transcription");
+  return '<details class="agent-cost"><summary>' + (cost.partial ? "Partial estimate " : "Est. ") + price(cost.usd) +
+    '</summary><small>' + escape(counts.join(" · ")) + (cost.partial ? ". Some usage was unavailable." : "") + "</small></details>";
+}
+
 function messageHTML(message: ChatMessage, index: number) {
   if (message.role === "status") return '<p class="agent-ledger-status">' + escape(message.text) + "</p>";
   const attachment = message.attachment;
@@ -46,7 +64,7 @@ function messageHTML(message: ChatMessage, index: number) {
   const transcript = attachment?.transcript ? '<details class="agent-transcript"><summary>Transcript</summary><p dir="auto">' + escape(attachment.transcript) + "</p></details>" : "";
   return '<article class="agent-message ' + message.role + '"><span class="agent-speaker">' + (message.role === "user" ? "You" : "Saddlebag") +
     "</span>" + media + (message.text ? '<p class="agent-message-text" dir="auto">' + escape(message.text) + "</p>" : "") + transcript +
-    (message.role === "assistant" ? '<div class="agent-message-actions"><button type="button" class="secondary" data-copy="' + index +
+    (message.role === "assistant" ? costDetails(message.cost) + '<div class="agent-message-actions"><button type="button" class="secondary" data-copy="' + index +
       '">Copy</button>' + ("speechSynthesis" in window ? '<button type="button" class="secondary" data-speak="' + index + '">Read aloud</button>' : "") + "</div>" : "") +
     "</article>";
 }
@@ -91,7 +109,7 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
   let savingChoice = false;
 
   root.innerHTML = '<div class="agent-frame"><header class="bar"><div class="bar-inner">' + brand +
-    '<nav aria-label="Agent"><a class="button secondary" href="/">Ledger</a>' +
+    '<nav aria-label="Agent"><button type="button" class="secondary" data-credit></button><a class="button secondary" href="/">Ledger</a>' +
     (state.managed ? "" : '<button type="button" class="secondary" data-settings>Settings</button>') + '</nav>' +
     '</div></header><main class="agent-main"><div class="agent-heading"><h1>' + (state.managed ? "Ron" : "Agent") + '</h1>' +
     '<div class="agent-choice"><select aria-label="Model" title="Model" data-model>' +
@@ -120,6 +138,7 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
   const record = form.querySelector<HTMLButtonElement>("[data-record]")!;
   const stop = form.querySelector<HTMLButtonElement>("[data-stop]")!;
   const clear = root.querySelector<HTMLButtonElement>("[data-clear]")!;
+  const creditButton = root.querySelector<HTMLButtonElement>("[data-credit]")!;
   const model = root.querySelector<HTMLSelectElement>("[data-model]")!;
   const effort = root.querySelector<HTMLSelectElement>("[data-effort]")!;
   const timeline = root.querySelector<HTMLElement>(".agent-timeline")!;
@@ -132,6 +151,7 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
     const recording = recorder?.state === "recording";
     const unavailable = Boolean(sending || recording || requestingMic || reviewing || savingChoice);
     model.disabled = effort.disabled = unavailable;
+    creditButton.disabled = unavailable;
     const settingsButton = root.querySelector<HTMLButtonElement>("[data-settings]");
     if (settingsButton) settingsButton.disabled = unavailable;
     root.querySelector<HTMLButtonElement>("[data-connect]")!.disabled = unavailable;
@@ -204,7 +224,38 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
   model.addEventListener("change", saveChoice);
   effort.addEventListener("change", saveChoice);
 
+  function creditLabel() {
+    if (!state.credit) return "API credit";
+    const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Damascus", dateStyle: "short" }).format(new Date());
+    if (state.credit.expires && today >= state.credit.expires) return "Refresh API credit";
+    return "Est. " + price(Math.max(0, state.credit.amount - state.spent)) + " left";
+  }
+
+  creditButton.addEventListener("click", () => {
+    const { credit, spent, partial } = state;
+    const snapshot = credit ? '<p>Starting credit of ' + price(credit.amount) + " recorded on " +
+      escape(new Date(credit.recorded).toLocaleDateString("en-US", { timeZone: "Asia/Damascus", dateStyle: "medium" })) +
+      (credit.expires ? " · expires " + escape(credit.expires) : "") + ".</p>" : "";
+    const box = dialog("OpenAI credit",
+      snapshot + '<p>Tracked Saddlebag usage · <strong>' + price(spent) + "</strong></p>" +
+      (partial ? "<p>Some usage was unavailable. The estimate may be high.</p>" : "") +
+      '<p class="muted">Estimates use standard rates for new messages in Saddlebag and linked Telegram chats. Other apps, earlier usage and credit changes can affect your balance.</p>' +
+      '<a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noopener noreferrer">Check OpenAI Billing ↗</a>' +
+      '<label>Current API credit (USD)<input name="amount" type="number" inputmode="decimal" step="any" min="0" max="100000000" required></label>' +
+      '<label>Expiration date (optional)<input name="expires" type="date"></label>' +
+      '<small>Saving starts a new estimate from this amount.</small>', "Update estimate");
+    bindForm(box, async data => {
+      state = await api("/api/agent/settings", "PATCH", {
+        credit: { amount: Number(data.get("amount")), expires: data.get("expires") || undefined },
+      });
+      box.close();
+      draw(false);
+    });
+  });
+
   function draw(scroll = true) {
+    creditButton.textContent = creditLabel();
+    creditButton.hidden = !state.connected;
     showChoice();
     form.hidden = !state.connected;
     connect.hidden = state.connected;
@@ -367,7 +418,9 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (send.disabled) return;
-    const text = prompt.value.trim();
+    const originalText = prompt.value;
+    const originalFile = attachment;
+    const text = originalText.trim();
     const data = new FormData();
     data.set("text", text);
     data.set("model", state.selection.model);
@@ -382,16 +435,19 @@ export async function showAgent(root: HTMLElement, brand: string, api: API, dial
     messages.insertAdjacentHTML("beforeend", messageHTML(optimistic, state.messages.length));
     timeline.scrollTop = timeline.scrollHeight;
     sending = new AbortController();
+    prompt.value = "";
+    setAttachment();
     feedback.textContent = "Sending…";
     controls();
     try {
       state = await streamReply(data, sending.signal, text => { feedback.textContent = text; });
-      prompt.value = "";
-      setAttachment();
       feedback.textContent = "";
     } catch (error) {
+      prompt.value = originalText;
+      setAttachment(originalFile);
       feedback.textContent = sending.signal.aborted ? "Stopped. Your message is ready to resend." : "";
       if (!sending.signal.aborted) report(error);
+      state = await api<AgentView>("/api/agent").catch(() => state);
     } finally {
       sending = undefined;
       draw();

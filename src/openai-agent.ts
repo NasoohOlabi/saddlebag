@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { countAudio, countResponse } from "./agent-cost.ts";
+import type { MessageCost } from "./agent-cost.ts";
 import { attachmentLimit, attachmentType } from "./agent-media.ts";
 import type { ModelChoice } from "./agent-models.ts";
 import { draftSchema, ledgerFingerprint, prepareDraft } from "./agent-draft.ts";
@@ -14,9 +16,13 @@ const damascusDate = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Da
 export type ChatMessage = {
   role: "user" | "assistant" | "status";
   text: string;
+  cost?: MessageCost;
   attachment?: { name: string; kind: "image" | "audio"; transcript?: string };
 };
 export type AgentView = {
+  credit: { amount: number; recorded: string; expires?: string } | null;
+  spent: number;
+  partial: boolean;
   managed: boolean; connected: boolean; preferences: string; selection: ModelChoice;
   messages: ChatMessage[]; draft: Omit<Draft, "fingerprint"> | null;
 };
@@ -64,7 +70,7 @@ export async function verifyOpenAIKey(key: string, model: ModelChoice["model"]) 
   await openAI(key, "/models/" + model, AbortSignal.timeout(12000));
 }
 
-async function processMedia(file: File, key: string, signal: AbortSignal) {
+async function processMedia(file: File, key: string, signal: AbortSignal, cost: MessageCost) {
   if (!file.size || file.size > attachmentLimit) throw new AgentError("Attach a file up to 8 MB.", 413);
   const type = attachmentType(file);
   if (!type) throw new AgentError("Choose a JPEG, PNG, WebP or a supported audio file.");
@@ -84,7 +90,9 @@ async function processMedia(file: File, key: string, signal: AbortSignal) {
   const audio = new FormData();
   audio.set("file", file, "recording." + (extension[subtype] ?? subtype));
   audio.set("model", transcriptionModel);
-  const result = z.object({ text: z.string().trim().min(1) }).safeParse(await openAI(key, "/audio/transcriptions", signal, audio));
+  const transcription = await openAI(key, "/audio/transcriptions", signal, audio);
+  countAudio(cost, transcription);
+  const result = z.object({ text: z.string().trim().min(1) }).safeParse(transcription);
   if (!result.success) throw new AgentError("No speech was detected in this recording.", 422);
   if (result.data.text.length > 12000) throw new AgentError("This recording is too long to use in one message.", 422);
   return { attachment: { name, kind: "audio" as const, transcript: result.data.text } };
@@ -103,13 +111,14 @@ const functionCall = z.object({ name: z.string(), call_id: z.string(), arguments
 const textOutput = z.object({ content: z.array(z.looseObject({ type: z.string() })) });
 
 export async function runAgent(options: {
+  cost: MessageCost;
   selection: ModelChoice;
   owner: string; key: string; messages: ChatMessage[]; preferences: string; text: string; ownerInstructions?: string;
   file?: File; previousDraft: Draft | null; progress: AgentProgress; signal: AbortSignal;
 }) {
   const { owner, key, text, file, progress, signal, previousDraft } = options;
   if (file) progress("Reading " + (attachmentType(file)?.startsWith("image/") ? "image" : "audio") + "…");
-  const media = file ? await processMedia(file, key, signal) : null;
+  const media = file ? await processMedia(file, key, signal, options.cost) : null;
   const message: ChatMessage = { role: "user", text, ...(media ? { attachment: media.attachment } : {}) };
   const history = options.messages.slice(-20).map(item => ({
     role: item.role === "status" ? "assistant" : item.role,
@@ -141,11 +150,13 @@ export async function runAgent(options: {
   let draft: Draft | null = null;
   for (let round = 0; round <= maxToolRounds; round++) {
     progress("Thinking…");
-    const result = modelResponse.safeParse(await openAI(key, "/responses", signal, {
+    const response = await openAI(key, "/responses", signal, {
       model: options.selection.model, store: false, include: ["reasoning.encrypted_content"], input,
       tools, tool_choice: round === maxToolRounds ? "none" : "auto", parallel_tool_calls: false,
       reasoning: { effort: options.selection.effort }, max_output_tokens: 3000,
-    }));
+    });
+    countResponse(options.cost, response.usage);
+    const result = modelResponse.safeParse(response);
     if (!result.success || result.data.status !== "completed") {
       throw new AgentError("The agent couldn’t finish this reply. Try a shorter request.", 502);
     }

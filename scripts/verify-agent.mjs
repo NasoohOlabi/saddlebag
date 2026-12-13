@@ -18,7 +18,7 @@ function installOpenAIFixture() {
     if (String(url).endsWith("/audio/transcriptions")) {
       assert.equal(options.body.get("model"), "gpt-transcribe");
       assert.ok(options.body.get("file").size);
-      return Response.json({ text: "What is my current balance?" });
+      return Response.json({ text: "What is my current balance?", usage: { type: "duration", seconds: 60 } });
     }
     assert.ok(String(url).endsWith("/responses"));
     const body = JSON.parse(options.body);
@@ -36,10 +36,11 @@ function installOpenAIFixture() {
       assert.ok(!JSON.stringify(body.input).includes("Synthetic owner instructions"));
     }
     const outputs = body.input.filter(item => item.type === "function_call_output");
+    const usage = { input_tokens: 1000, input_tokens_details: { cached_tokens: 200, cache_write_tokens: 100 }, output_tokens: 50 };
     const reply = text => Response.json({
-      status: "completed", output: [{ type: "message", content: [{ type: "output_text", text }] }],
+      status: "completed", usage, output: [{ type: "message", content: [{ type: "output_text", text }] }],
     });
-    const call = (name, args, index) => Response.json({ status: "completed", output: [
+    const call = (name, args, index) => Response.json({ status: "completed", usage, output: [
       { type: "reasoning", id: "rs_fixture_" + index, encrypted_content: "fixture" },
       { type: "function_call", name, call_id: "call_" + index, arguments: JSON.stringify(args) },
     ] });
@@ -114,8 +115,14 @@ async function verify() {
   assert.equal((await change("/api/agent/settings", { key: fakeKey }, other, "PATCH")).status, 200);
 
   const salary = { kind: "transaction", date: "2026-12-03", account: "Cash USD", amount: 1900, currency: "USD", category: "Income", description: "November salary" };
+  assert.equal((await change("/api/agent/settings", { credit: { amount: 9.99 } }, owner, "PATCH")).status, 200);
+  assert.equal((await read("/api/agent", other)).credit, null);
   assert.equal((await change("/api/entries", salary)).status, 201);
   const balances = await ask("My balance");
+  assert.equal(balances.credit.amount, 9.99);
+  assert.equal(balances.spent, 0.00434);
+  assert.equal(balances.messages.at(-1).cost.requests, 2);
+  assert.equal(balances.messages.at(-1).cost.usd, balances.spent);
   assert.match(balances.messages.at(-1).text, /1900/);
   assert.doesNotMatch((await ask("My balance", other)).messages.at(-1).text, /1900/);
 
@@ -143,12 +150,15 @@ async function verify() {
   assert.match((await ask("Read the receipt", owner, image)).messages.at(-1).text, /read this image/);
   const voice = await ask("", owner, new File([audio], "voice.wav", { type: "audio/wav" }));
   assert.equal(voice.messages.at(-2).attachment.transcript, "What is my current balance?");
+  assert.ok(Math.abs(voice.messages.at(-1).cost.usd - 0.00884) < 1e-10);
   assert.match(voice.messages.at(-1).text, /transcribed/);
   const working = await beginMessage("Wait a moment");
   const blocked = await beginMessage("Second concurrent request");
   assert.match((await blocked()).message, /already working/);
   assert.equal((await working()).type, "done");
+  const beforeClear = await read("/api/agent");
   assert.equal((await change("/api/agent/history", undefined, owner, "DELETE")).status, 200);
+  assert.equal((await read("/api/agent")).spent, beforeClear.spent);
   assert.deepEqual((await read("/api/agent")).messages, []);
   assert.equal((await read("/api/agent")).preferences, "Sample preference");
   assert.equal((await change("/api/agent/settings", { key: null }, owner, "PATCH")).status, 200);
