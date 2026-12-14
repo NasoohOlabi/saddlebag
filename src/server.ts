@@ -177,8 +177,9 @@ app.post("/api/connections/consent-preview", async c => {
   return c.json({ name: client.rows[0]?.name || params.get("client_id"), history: params.get("scope")?.split(" ").includes(historyScope) });
 });
 
+app.get("/mark.svg", c => c.redirect("/favicon.svg", 301));
 app.get("/_build/assets/*", serveStatic({ root: "./dist/client" }));
-for (const path of ["/manifest.webmanifest", "/sw.js", "/icon-192.png", "/icon-512.png", "/mark.svg"]) {
+for (const path of ["/manifest.webmanifest", "/sw.js", "/icon-192.png", "/icon-512.png", "/favicon.svg"]) {
   app.get(path, serveStatic({ root: "./dist/client" }));
 }
 for (const path of ["/sign-in", "/consent", "/activate", ...Object.keys(pages)]) {

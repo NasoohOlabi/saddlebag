@@ -56,7 +56,7 @@ function Workspace(props: RouteSectionProps) {
   onCleanup(() => document.removeEventListener("visibilitychange", refresh));
 
   const links = (mobile = false) => <aside>
-    <div class="identity"><A class="brand" href="/"><img src="/mark.svg" alt="" />Saddlebag</A>
+    <div class="identity"><A class="brand" href="/"><img src="/favicon.svg" alt="" />Saddlebag</A>
       {mobile && <button class="text mobile" aria-label="Close navigation" onClick={() => drawer.close()} innerHTML={icon(X)} />}
     </div>
     <nav aria-label="Workspace"><For each={paths}>{key =>

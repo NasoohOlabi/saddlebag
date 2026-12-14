@@ -23,7 +23,7 @@ function request(path, { method = "GET", data, session, foreignOrigin, headers, 
   });
 }
 
-for (const path of ["/", "/agent", "/accounts", "/transactions", "/gold", "/imports", "/settings", "/health", "/manifest.webmanifest", "/sw.js", "/icon-192.png", "/icon-512.png"]) {
+for (const path of ["/", "/agent", "/accounts", "/transactions", "/gold", "/imports", "/settings", "/health", "/manifest.webmanifest", "/sw.js", "/favicon.svg", "/icon-192.png", "/icon-512.png"]) {
   assert.equal((await request(path)).status, 200, path);
 }
 assert.equal((await request("/api/dashboard")).status, 401);

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Saddlebag</title>
+  <rect width="128" height="128" rx="29" fill="#103b35"/>
+  <path d="M37 44Q47 15 79 15Q98 15 99 42" fill="none" stroke="#fdd79c" stroke-width="8" stroke-linecap="round"/>
+  <path d="M21 47H107L111 79Q113 108 80 112H48Q15 108 17 79Z" fill="#be5724"/>
+  <path d="M21 47H102L104 77Q106 104 77 106H46Q20 104 17 82Z" fill="#e78036"/>
+  <path d="M17 51H111V59Q95 80 64 82Q33 80 17 59Z" fill="#582c20"/>
+  <path d="M15 46Q15 31 30 31H98Q113 31 113 46V53Q94 73 64 74Q34 73 15 53Z" fill="#ffbe57"/>
+  <path d="M15 48V46Q15 31 30 31H98Q113 31 113 46V48Q111 38 98 38H30Q17 38 15 48Z" fill="#ffe2a5"/>
+  <path d="M55 32H73V93L64 100L55 93Z" fill="#793820"/>
+  <rect x="48" y="58" width="32" height="27" rx="7" fill="#fff0bd"/>
+  <rect x="55" y="65" width="18" height="13" rx="2" fill="#69311c"/>
+  <path d="M64 63V71" stroke="#fff0bd" stroke-width="5" stroke-linecap="round"/>
+</svg>
