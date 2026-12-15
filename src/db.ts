@@ -2,7 +2,7 @@ import pg from "pg";
 import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { archive, entry, summarize } from "./ledger.ts";
+import { archive, entry, goldQuote, summarize } from "./ledger.ts";
 import type { Archive, Entry, EntryRecord, Transaction, importData } from "./ledger.ts";
 
 export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
@@ -43,6 +43,11 @@ export async function migrateLedger() {
       next_fetch_at timestamptz NOT NULL,
       quote jsonb
     );
+    CREATE TABLE IF NOT EXISTS gold_price_cache (
+      singleton boolean PRIMARY KEY CHECK (singleton),
+      next_fetch_at timestamptz NOT NULL,
+      quotes jsonb NOT NULL DEFAULT '[]'
+    );
     CREATE TABLE IF NOT EXISTS usd_syp_archive_cache (
       day date PRIMARY KEY,
       retry_after timestamptz NOT NULL,
@@ -76,7 +81,10 @@ export async function ledger(owner: string, database: Pick<PoolClient, "query"> 
 
 export async function dashboard(owner: string) {
   const entries = await ledger(owner);
-  return { entries, ...summarize(entries) };
+  if (!entries.some(record => record.entry.kind === "gold")) return { entries, ...summarize(entries) };
+  const result = await pool.query("SELECT quotes FROM gold_price_cache WHERE singleton");
+  const quotes = goldQuote.array().parse(result.rows[0]?.quotes ?? []);
+  return { entries, ...summarize(entries, quotes) };
 }
 
 export async function inTransaction<T>(work: (connection: PoolClient) => Promise<T>): Promise<T> {

@@ -20,6 +20,10 @@ export const transaction = z.object({
   category: z.enum(["Income", "Expense", "Transfer", "Opening balance", "Adjustment", "Other"]),
   note,
 });
+export const goldQuote = z.object({
+  kind: z.literal("quote"), date, karat, usdPerGram: positive.max(100000),
+  source: z.url({ protocol: /^https$/ }).max(400).optional(), note,
+});
 export const entry = z.discriminatedUnion("kind", [
   transaction,
   z.object({ kind: z.literal("balance"), date, account: label, amount, currency, note }),
@@ -28,10 +32,7 @@ export const entry = z.discriminatedUnion("kind", [
     purchasedOn: date.nullable(), recordedOn: date,
     costUsd: positive.nullable(), approximate: z.boolean().default(false), note,
   }),
-  z.object({
-    kind: z.literal("quote"), date, karat, usdPerGram: positive.max(100000),
-    source: z.url({ protocol: /^https$/ }).max(400).optional(), note,
-  }),
+  goldQuote,
   z.object({ kind: z.literal("pendingIncome"), period: label, description: label, amount: positive, currency, note }),
 ]);
 export const archive = z.object({
@@ -60,7 +61,7 @@ function cents(value: number) {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
-export function summarize(records: EntryRecord[]) {
+export function summarize(records: EntryRecord[], marketQuotes: z.infer<typeof goldQuote>[] = []) {
   const balances = new Map<string, Extract<Entry, { kind: "balance" }>>();
   const quotes = new Map<string, Extract<Entry, { kind: "quote" }>>();
   const book = new Map<string, { account: string; currency: "USD" | "SYP"; amount: number; includesEstimate?: true }>();
@@ -84,6 +85,9 @@ export function summarize(records: EntryRecord[]) {
         ...(entry.amountEstimated || previous?.includesEstimate ? { includesEstimate: true } : {}),
       });
     }
+  }
+  for (const quote of marketQuotes) {
+    if ((quotes.get(quote.karat)?.date ?? "") < quote.date) quotes.set(quote.karat, quote);
   }
   for (const { entry, id } of records) {
     if (entry.kind !== "gold") continue;

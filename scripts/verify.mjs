@@ -77,7 +77,8 @@ assert.equal((await (await request("/api/dashboard", { session: other.session })
 assert.deepEqual((await (await request("/api/dashboard", { session: owner.session })).json()).book[0],
   { account: "Cash USD", currency: "USD", amount: 25.25 });
 const gold = { kind: "gold", description: "Synthetic lot", grams: 10, karat: "24K", purchasedOn: null, recordedOn: "2026-01-02", costUsd: 1000 };
-const quote = { kind: "quote", date: "2026-01-04", karat: "24K", usdPerGram: 80 };
+const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Damascus" }).format(new Date());
+const quote = { kind: "quote", date: today, karat: "24K", usdPerGram: 80 };
 for (const data of [gold, quote]) {
   assert.equal((await request("/api/entries", { method: "POST", data, session: owner.session })).status, 201);
 }

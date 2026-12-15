@@ -10,6 +10,7 @@ import { z } from "zod";
 import { agentView, choiceSchema, clearAgentHistory, resolveAgentDraft, saveAgentSettings, sendAgentMessage, settingsSchema } from "./agent.ts";
 import { attachmentLimit } from "./agent-media.ts";
 import { auth, config, historyScope, initialize, origin } from "./auth.ts";
+import { startGoldUpdates } from "./gold-prices.ts";
 import { connectionsFor, revokeMcpConsent } from "./consent.ts";
 import { addEntry, archives, dashboard, deleteEntry, editTransaction, pool, settleIncome } from "./db.ts";
 import { usdSypRate } from "./exchange-rate.ts";
@@ -192,5 +193,6 @@ app.onError((_error, c) => {
 });
 
 await initialize();
+startGoldUpdates();
 serve({ fetch: app.fetch, hostname: "0.0.0.0", port: config.PORT });
 console.info(JSON.stringify({ event: "saddlebag_ready", port: config.PORT }));

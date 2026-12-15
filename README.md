@@ -64,7 +64,9 @@ The dashboard converter and the MCP exchange-rate tool share SP Today’s Genera
 
 The agent and MCP can also look up a past trading day’s closing quote. Valid archive quotes are cached, and failed lookups are retried at most once a day per date.
 
-Gold valuation uses the latest dated dealer buyback quote saved for the lot’s karat. The app multiplies weight by the USD price per gram and subtracts the documented USD purchase cost. Missing purchase dates or costs stay unknown. Resale values are estimates. Update the quote when you obtain a newer one.
+Gold prices refresh from [SP Today](https://sp-today.com/en/gold/24k/usd) on first startup and daily around noon in Damascus. The server checks every five minutes, catches up after downtime and retries hourly after failures while keeping the last valid prices. It uses the 24K spot price divided by 31.1034768 grams per troy ounce and the USD buy price per gram for 21K, 22K and 18K.
+
+The latest quote for each karat determines estimated resale value. A manual quote takes priority on the same date. Automatic prices are shared across accounts and stored separately from personal entries. Gain or loss uses documented USD purchase costs. Missing purchase dates and costs stay unknown.
 
 ## Private import
 
