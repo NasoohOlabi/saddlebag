@@ -186,7 +186,10 @@ function LedgerApp() {
     <View accessibilityRole="tablist" style={styles.tabs}>{tabs.map(({ title, icon }) => <Pressable key={title}
       accessibilityRole="tab" accessibilityState={{ selected: title === tab }}
       onPress={() => { setTab(title); setSheet(undefined); }} style={styles.tab}>
-      <View style={[styles.tabIcon, tab === title && styles.activeTab]}><Ionicons name={icon} size={21} color={tab === title ? color.dark : color.muted} /></View>
+      <View style={styles.tabIcon}>
+        {tab === title && <View pointerEvents="none" style={styles.activeTab} />}
+        <Ionicons name={icon} size={21} color={tab === title ? color.dark : color.muted} />
+      </View>
       <Text style={[styles.tabText, tab === title && { color: color.dark, fontWeight: "700" }]}>{title}</Text>
     </Pressable>)}</View>
     {edit && <Editor request={edit} saving={busy} close={() => setEdit(undefined)} save={persist} remove={remove} />}
@@ -205,8 +208,8 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 14, paddingBottom: 20, paddingTop: 4, gap: 12 },
   tabs: { flexDirection: "row", paddingVertical: 5, borderTopWidth: 1, borderTopColor: color.line, backgroundColor: color.paper },
   tab: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", gap: 2 },
-  tabIcon: { paddingHorizontal: 11, paddingVertical: 3, borderRadius: 12 },
-  activeTab: { backgroundColor: color.mint },
+  tabIcon: { paddingHorizontal: 11, paddingVertical: 3 },
+  activeTab: { ...StyleSheet.absoluteFill, backgroundColor: color.mint, borderRadius: 14, overflow: "hidden" },
   tabText: { color: color.muted, fontSize: 11, textAlign: "center" },
   archiveButton: { minHeight: 48 },
   sheetRow: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: color.line },
