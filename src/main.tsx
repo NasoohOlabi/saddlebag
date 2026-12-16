@@ -3,7 +3,7 @@ import { File, Paths } from "expo-file-system";
 import { isAvailableAsync, shareAsync } from "expo-sharing";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
-import { ActivityIndicator, Alert, BackHandler, FlatList, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { decodeBackup, encodeBackup, type Backup } from "./backup.ts";
 import { Editor, type EditRequest } from "./editor.tsx";
@@ -37,7 +37,7 @@ function ArchiveSheet({ sheet }: { sheet: Archive }) {
 function LedgerApp() {
   const [backup, setBackup] = useState<Backup>();
   const [tab, setTab] = useState<Tab>("Overview");
-  const [page, setPage] = useState<"Assistant" | "Settings">();
+  const [page, setPage] = useState<"Assistant" | "Settings" | "Chat settings">();
   const [sheet, setSheet] = useState<Archive>();
   const [edit, setEdit] = useState<EditRequest>();
   const [query, setQuery] = useState("");
@@ -56,7 +56,7 @@ function LedgerApp() {
   useEffect(() => { void load(); }, []);
   useEffect(() => {
     const handler = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (page) { setPage(undefined); return true; }
+      if (page) { setPage(page === "Chat settings" ? "Assistant" : undefined); return true; }
       if (sheet) { setSheet(undefined); return true; }
       if (tab !== "Overview") { setTab("Overview"); return true; }
       return false;
@@ -140,26 +140,24 @@ function LedgerApp() {
     setTab("Transactions");
   }
 
-  if (page === "Assistant" && backup && !loadError) {
-    return <Assistant records={data.entries} back={() => setPage(undefined)}
-      settings={() => setPage("Settings")} save={persist} />;
-  }
-
-  return <SafeAreaView style={styles.screen}>
+  return <>
+  <View style={[ui.fill, page && styles.covered]} pointerEvents={page ? "none" : "auto"}
+    importantForAccessibility={page ? "no-hide-descendants" : "auto"} collapsable={false}>
+  <SafeAreaView style={styles.screen}>
     <StatusBar barStyle="dark-content" />
     <View style={styles.header}>
       <View style={ui.fill}>
         <Text style={styles.brand}>Saddlebag</Text>
-        <Text accessibilityRole="header" style={styles.pageTitle}>{page ?? sheet?.tab ?? tab}</Text>
+        <Text accessibilityRole="header" style={styles.pageTitle}>{sheet?.tab ?? tab}</Text>
       </View>
-      {page ? <Button label="Back to More" variant="secondary" onPress={() => setPage(undefined)} /> :
-        sheet ? <Button label="Back to sheets" variant="secondary" onPress={() => setSheet(undefined)} /> :
-        backup && tab !== "More" && <Button label={primary.label} onPress={() => setEdit({ kind: primary.kind, account: tab === "Transactions" ? account : undefined })} />}
+      {sheet ? <Button label="Back to sheets" variant="secondary" onPress={() => setSheet(undefined)} /> :
+        tab === "More" ? <Button label="Settings" variant="secondary" onPress={() => setPage("Settings")} /> :
+        backup && <Button label={primary.label} onPress={() => setEdit({ kind: primary.kind, account: tab === "Transactions" ? account : undefined })} />}
     </View>
+    <View style={ui.fill}>
     {loadError ? <View style={styles.content}><Text style={ui.error}>Couldn’t open the local ledger.</Text>
       <Button label="Retry" variant="secondary" onPress={() => void load()} /></View> : !backup ?
       <ActivityIndicator accessibilityLabel="Opening ledger" style={ui.fill} color={color.green} /> : sheet ? <ArchiveSheet sheet={sheet} /> :
-      page === "Settings" ? <Settings chat={() => setPage("Assistant")} /> :
       tab === "Transactions" ? <FlatList data={visible} keyExtractor={row => row.id} keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content} ListHeaderComponent={<View style={ui.stack}>
           <View style={ui.between}><Text style={ui.title}>Activity</Text>
@@ -178,13 +176,6 @@ function LedgerApp() {
         {tab === "Accounts" && <Accounts summary={summary} entries={data.entries} onEdit={setEdit} viewAccount={viewTransactions} />}
         {tab === "Gold" && <Gold summary={summary} entries={data.entries} onEdit={setEdit} />}
         {tab === "More" && <>
-          <Section title="Assistant">
-            <Text style={ui.muted}>Ask about your ledger or prepare an entry with OpenAI.</Text>
-            <View style={ui.wrap}>
-              <Button label="Open assistant" onPress={() => setPage("Assistant")} />
-              <Button label="Settings" variant="secondary" onPress={() => setPage("Settings")} />
-            </View>
-          </Section>
           <Section title="Ledger data">
             <Text style={ui.muted}>Your ledger is stored on this device. Export a JSON backup to move it to another phone.</Text>
             <View style={ui.wrap}><Button label="Import JSON" onPress={importFile} disabled={busy} />
@@ -200,6 +191,12 @@ function LedgerApp() {
           </Section>
         </>}
       </ScrollView>}
+      {backup && !sheet && !loadError && !page && <Pressable accessibilityRole="button"
+        accessibilityLabel="Open assistant" onPress={() => { Keyboard.dismiss(); setPage("Assistant"); }}
+        style={({ pressed }) => [styles.chatButton, pressed && { backgroundColor: color.dark }]}>
+        <Ionicons name="chatbubble-ellipses" size={26} color={color.paper} />
+      </Pressable>}
+    </View>
     <View accessibilityRole="tablist" style={styles.tabs}>{tabs.map(({ title, icon }) => <Pressable key={title}
       accessibilityRole="tab" accessibilityState={{ selected: title === tab }}
       onPress={() => { setTab(title); setPage(undefined); setSheet(undefined); }} style={styles.tab}>
@@ -210,7 +207,19 @@ function LedgerApp() {
       <Text style={[styles.tabText, tab === title && { color: color.dark, fontWeight: "700" }]}>{title}</Text>
     </Pressable>)}</View>
     {edit && <Editor request={edit} saving={busy} close={() => setEdit(undefined)} save={persist} remove={remove} />}
-  </SafeAreaView>;
+  </SafeAreaView>
+  </View>
+  {page === "Assistant" && <Assistant records={data.entries} back={() => setPage(undefined)}
+    settings={() => setPage("Chat settings")} save={persist} />}
+  {(page === "Settings" || page === "Chat settings") && <SafeAreaView style={[styles.screen, StyleSheet.absoluteFill]}>
+    <View style={styles.header}>
+      <Text accessibilityRole="header" style={[styles.pageTitle, ui.fill]}>Settings</Text>
+      <Button label={page === "Chat settings" ? "Back to chat" : "Back to More"} variant="secondary"
+        onPress={() => setPage(page === "Chat settings" ? "Assistant" : undefined)} />
+    </View>
+    <Settings />
+  </SafeAreaView>}
+  </>;
 }
 
 export default function App() {
@@ -218,11 +227,14 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  covered: { opacity: 0 },
   screen: { flex: 1, backgroundColor: color.background },
   header: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 11, paddingHorizontal: 15 },
   brand: { color: color.green, fontWeight: "700", fontSize: 13, marginBottom: 2 },
   pageTitle: { color: color.ink, fontSize: 27, lineHeight: 34, fontWeight: "700", letterSpacing: -0.65 },
-  content: { paddingHorizontal: 14, paddingBottom: 20, paddingTop: 4, gap: 12 },
+  content: { paddingHorizontal: 14, paddingBottom: 88, paddingTop: 4, gap: 12 },
+  chatButton: { position: "absolute", end: 16, bottom: 16, width: 56, height: 56, borderRadius: 28,
+    backgroundColor: color.green, elevation: 6, alignItems: "center", justifyContent: "center" },
   tabs: { flexDirection: "row", paddingVertical: 5, borderTopWidth: 1, borderTopColor: color.line, backgroundColor: color.paper },
   tab: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", gap: 2 },
   tabIcon: { paddingHorizontal: 11, paddingVertical: 3 },

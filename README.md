@@ -4,7 +4,7 @@ Saddlebag is a personal Android ledger built with Expo and React Native. SQLite 
 
 ## Optional OpenAI assistant
 
-Open **More → Settings** to enter, replace or remove your OpenAI API key. Saving it is local. **More → Open assistant** connects directly to the OpenAI Responses API using GPT-5.4 mini when you send a message. API charges apply. The ledger works without a key or internet connection.
+Tap the floating chat button above the navigation bar on any main tab. Back returns to the same tab and scroll position. Open the gear in chat or **More → Settings** to enter, replace or remove your OpenAI API key. Saving it is local. The assistant connects directly to the OpenAI Responses API using GPT-5.4 mini when you send a message. API charges apply. The ledger works without a key or internet connection.
 
 The phone runs the tool loop. It can look up balances, monthly cash flow, transactions, gold, pending income and the latest saved exchange rate. It can draft one new entry at a time. Review it in the editor and tap **Save entry** to write it. Leaving the assistant discards unsaved drafts.
 

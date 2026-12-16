@@ -7,13 +7,13 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ask, ChatError, model, type Message } from "./agent.ts";
 import { Editor } from "./editor.tsx";
 import type { Entry, EntryRecord } from "./ledger.ts";
-import { Button, Field, Section, ui } from "./ui.tsx";
+import { Button, color, Field, Section, ui } from "./ui.tsx";
 
 const secret = "saddlebag.openai";
 const history = "assistant.history";
 const privacy = "When you send a message, OpenAI receives recent chat and requested ledger details. API charges apply.";
 
-export function Settings({ chat }: { chat: () => void }) {
+export function Settings() {
   const [key, setKey] = useState("");
   const [saved, setSaved] = useState<boolean>();
   const [busy, setBusy] = useState(false);
@@ -56,31 +56,15 @@ export function Settings({ chat }: { chat: () => void }) {
           ])} />}
       </View>
       <Text style={ui.muted}>{model} · {privacy}</Text>
-      {saved && <Button label="Open assistant" variant="secondary" disabled={busy} onPress={chat} />}
     </Section>
   </ScrollView>;
 }
 
-const neon = { sky: "#090e1e", surface: "#141e34", line: "#293653", white: "#f0f5ff",
-  muted: "#a6b5d1", mint: "#55f5ca", blue: "#61caff", violet: "#b69aff" };
 const prompts = [
-  ["stats-chart-outline", "How much did I spend this month?", neon.mint],
-  ["wallet-outline", "Show my account balances", neon.blue],
-  ["diamond-outline", "What’s my gold worth?", neon.violet],
+  ["stats-chart-outline", "How much did I spend this month?"],
+  ["wallet-outline", "Show my account balances"],
+  ["diamond-outline", "Compare my gold value with its cost"],
 ] as const;
-
-function Waveform({ compact = false }: { compact?: boolean }) {
-  const heights = compact ? [5, 12, 20, 9, 15, 26, 18, 8, 13, 6] : [4, 7, 12, 8, 5, 14, 26, 34, 20, 10, 21, 43, 67, 48, 24, 15, 33, 61, 86, 72,
-    46, 23, 12, 26, 51, 63, 45, 28, 12, 8, 17, 26, 19, 10, 5, 9, 6, 4];
-  const colors = ["#4bebb9", "#52ffdf", "#51eefa", "#57cdff", "#6ca9ff", "#9388ff", "#b58aff", "#d09bff"];
-  return <View style={compact ? chat.smallWave : chat.wave} accessible={false}>
-    {heights.map((height, i) => {
-      const tint = colors[Math.floor(i * colors.length / heights.length)];
-      return <View key={i} style={{ width: compact ? 2 : 3, borderRadius: 2, height, backgroundColor: tint,
-        boxShadow: [{ offsetX: 0, offsetY: 0, blurRadius: 9, color: tint + "85" }] }} />;
-    })}
-  </View>;
-}
 
 export function Assistant({ records, settings, save, back }: {
   records: EntryRecord[]; settings: () => void; save: (value: Entry) => Promise<void>; back: () => void;
@@ -151,49 +135,48 @@ export function Assistant({ records, settings, save, back }: {
   }
 
   return <SafeAreaView style={chat.screen}>
-    <StatusBar barStyle="light-content" />
+    <StatusBar barStyle="dark-content" />
     <View style={chat.header}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Back to More" onPress={back} style={chat.control}>
-        <Ionicons name="arrow-back" size={23} color={neon.white} />
+      <Pressable accessibilityRole="button" accessibilityLabel="Back to ledger" onPress={back} style={chat.control}>
+        <Ionicons name="arrow-back" size={23} color={color.ink} />
       </Pressable>
-      {!!messages.length && <Waveform compact />}
-      <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={[chat.title, ui.fill]}>Saddlebag</Text>
+      <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={[chat.title, ui.fill]}>Assistant</Text>
       {!!messages.length && <Pressable accessibilityRole="button" accessibilityLabel="Clear chat" disabled={busy}
         onPress={clear} style={chat.control}>
-        <Ionicons name="trash-outline" size={20} color={busy ? neon.line : neon.muted} />
+        <Ionicons name="trash-outline" size={20} color={busy ? color.line : color.muted} />
       </Pressable>}
       <Pressable accessibilityRole="button" accessibilityLabel="Settings" disabled={busy} onPress={settings} style={chat.control}>
-        <Ionicons name="settings-outline" size={22} color={busy ? neon.line : neon.white} />
+        <Ionicons name="settings-outline" size={22} color={busy ? color.line : color.ink} />
       </Pressable>
     </View>
     <ScrollView ref={scroll} style={ui.fill} contentContainerStyle={chat.thread}
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       onContentSizeChange={() => { if (messages.length) scroll.current?.scrollToEnd(); }}>
       {!messages.length && <View style={chat.welcome}>
-        <Waveform />
-        <Text style={chat.headline}>Ask your ledger</Text>
+        <View style={chat.emblem}><Ionicons name="chatbubble-ellipses" size={24} color={color.green} /></View>
+        <Text style={chat.headline}>How can I help?</Text>
         <Text style={chat.intro}>{ready === false ? "Connect your OpenAI key to ask about spending, balances and gold." :
           "Explore your finances or draft a new entry."}</Text>
         {ready === false ? <Pressable accessibilityRole="button" onPress={settings} style={chat.primary}>
-          <Ionicons name="key-outline" size={19} color={neon.sky} />
+          <Ionicons name="key-outline" size={19} color={color.paper} />
           <Text style={chat.action}>Add API key in Settings</Text>
         </Pressable> : ready ? <View style={chat.prompts}>
-          {prompts.map(([icon, question, tint]) => <Pressable key={question} accessibilityRole="button"
+          {prompts.map(([icon, question]) => <Pressable key={question} accessibilityRole="button"
             onPress={() => { setText(question); input.current?.focus(); }}
-            style={({ pressed }) => [chat.prompt, pressed && { backgroundColor: neon.line }]}>
-            <Ionicons name={icon} size={20} color={tint} />
+            style={({ pressed }) => [chat.prompt, pressed && { backgroundColor: color.line }]}>
+            <Ionicons name={icon} size={20} color={color.green} />
             <Text style={[chat.question, ui.fill]}>{question}</Text>
-            <Ionicons name="arrow-up-outline" size={18} color={neon.muted} style={{ transform: [{ rotate: "45deg" }] }} />
+            <Ionicons name="chevron-forward" size={18} color={color.muted} />
           </Pressable>)}
-        </View> : !error && <ActivityIndicator color={neon.mint} />}
+        </View> : !error && <ActivityIndicator color={color.green} />}
       </View>}
       {messages.map((m, i) => m.role === "user" ?
-        <View key={i} style={chat.bubble}><Text selectable style={chat.message}>{m.content}</Text></View> :
+        <View key={i} style={chat.bubble}><Text selectable style={[chat.message, { color: color.paper }]}>{m.content}</Text></View> :
         <View key={i} style={chat.reply}>
-          <Ionicons name="sparkles" size={17} color={neon.mint} style={{ marginTop: 4 }} />
+          <Ionicons name="sparkles" size={17} color={color.green} style={{ marginTop: 4 }} />
           <Text selectable style={[chat.message, ui.fill]}>{m.content}</Text>
         </View>)}
-      {busy && <View style={ui.row}><ActivityIndicator color={neon.mint} size="small" />
+      {busy && <View style={ui.row}><ActivityIndicator color={color.green} size="small" />
         <Text style={chat.question}>Working…</Text></View>}
       {draft && <View style={ui.wrap}>
         <Pressable accessibilityRole="button" onPress={() => setReview(true)} style={chat.primary}>
@@ -206,16 +189,16 @@ export function Assistant({ records, settings, save, back }: {
     </ScrollView>
     <View style={chat.footer}>
       {!!error && <Text accessibilityLiveRegion="polite" style={chat.error}>{error}</Text>}
-      <View style={[chat.composer, focused && { borderColor: neon.mint }]}>
+      <View style={[chat.composer, focused && { borderColor: color.green }]}>
         <TextInput ref={input} accessibilityLabel="Message" value={text} onChangeText={setText} maxLength={2000}
           placeholder={ready === false ? "Add a key to start chatting" : draft ? "Review or discard your draft" : "Ask Saddlebag…"}
-          placeholderTextColor={neon.muted} selectionColor={neon.mint} editable={ready === true && !busy && !draft}
+          placeholderTextColor={color.muted} selectionColor={color.mint} cursorColor={color.green} editable={ready === true && !busy && !draft}
           onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={chat.input}
           multiline submitBehavior="submit" returnKeyType="send" onSubmitEditing={() => void send()} />
-        <Pressable accessibilityRole="button" accessibilityLabel={busy ? "Stop" : "Send"} disabled={!busy && !canSend}
+        <Pressable accessibilityRole="button" hitSlop={6} accessibilityLabel={busy ? "Stop" : "Send"} disabled={!busy && !canSend}
           onPress={() => busy ? active.current?.abort() : void send()}
-          style={[chat.send, !canSend && !busy && { backgroundColor: "#153e46" }]}>
-          <Ionicons name={busy ? "stop" : "arrow-up"} size={busy ? 18 : 24} color={canSend || busy ? neon.sky : neon.mint} />
+          style={[chat.send, !canSend && !busy && { backgroundColor: color.mint }]}>
+          <Ionicons name={busy ? "stop" : "arrow-up"} size={busy ? 18 : 24} color={canSend || busy ? color.paper : color.green} />
         </Pressable>
       </View>
       <Text style={chat.notice}>OpenAI receives recent chat and requested ledger details. API charges apply.</Text>
@@ -234,34 +217,34 @@ export function Assistant({ records, settings, save, back }: {
 }
 
 const chat = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: neon.sky },
-  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 10, paddingVertical: 6, gap: 4 },
-  control: { height: 46, width: 46, alignItems: "center", justifyContent: "center" },
-  title: { fontSize: 19, fontWeight: "700", color: neon.white, letterSpacing: -0.5 },
-  thread: { flexGrow: 1, paddingHorizontal: 20, paddingVertical: 18, gap: 20 },
-  welcome: { flexGrow: 1, justifyContent: "center", alignItems: "center", paddingVertical: 12 },
-  wave: { flexDirection: "row", alignItems: "center", gap: 3, marginBottom: 27 },
-  smallWave: { flexDirection: "row", alignItems: "center", gap: 2, marginRight: 6 },
-  headline: { fontWeight: "700", fontSize: 32, letterSpacing: -1.1, textAlign: "center", color: neon.white },
-  intro: { fontSize: 15, lineHeight: 22, textAlign: "center", color: neon.muted, marginTop: 7, marginBottom: 29, maxWidth: 320 },
-  prompts: { width: "100%", maxWidth: 440, gap: 9 },
-  prompt: { flexDirection: "row", gap: 12, alignItems: "center", backgroundColor: neon.surface, paddingHorizontal: 15,
-    minHeight: 55, paddingVertical: 13, borderRadius: 16 },
-  question: { fontSize: 14, lineHeight: 20, fontWeight: "500", color: neon.white },
-  primary: { flexDirection: "row", gap: 9, alignItems: "center", justifyContent: "center", minHeight: 48,
-    backgroundColor: neon.mint, paddingHorizontal: 20, borderRadius: 24 },
-  action: { fontSize: 15, fontWeight: "700", color: neon.sky },
+  screen: { ...StyleSheet.absoluteFill, backgroundColor: color.background },
+  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 8, height: 56, gap: 4 },
+  control: { height: 48, width: 48, alignItems: "center", justifyContent: "center" },
+  title: { fontSize: 21, fontWeight: "700", color: color.ink, letterSpacing: -0.5 },
+  thread: { flexGrow: 1, padding: 16, gap: 12 },
+  welcome: { alignItems: "center", paddingTop: 16 },
+  emblem: { width: 48, height: 48, borderRadius: 24, backgroundColor: color.mint, alignItems: "center",
+    justifyContent: "center", marginBottom: 14 },
+  headline: { fontWeight: "700", fontSize: 27, letterSpacing: -0.65, textAlign: "center", color: color.ink },
+  intro: { ...ui.body, textAlign: "center", color: color.muted, marginTop: 7, marginBottom: 24, maxWidth: 320 },
+  prompts: { width: "100%", maxWidth: 440, gap: 10 },
+  prompt: { ...ui.row, backgroundColor: color.paper, paddingHorizontal: 15, borderWidth: 1,
+    borderColor: color.mint, minHeight: 55, paddingVertical: 13, borderRadius: 16 },
+  question: { ...ui.body, fontWeight: "500" },
+  primary: { ...ui.row, justifyContent: "center", minHeight: 48, backgroundColor: color.green, paddingHorizontal: 20, borderRadius: 24 },
+  action: { fontSize: 15, fontWeight: "700", color: color.paper },
   secondary: { justifyContent: "center", paddingHorizontal: 14, minHeight: 48 },
-  bubble: { maxWidth: "88%", alignSelf: "flex-end", backgroundColor: "#292952", borderRadius: 21,
-    borderWidth: 1, borderColor: "#7666cc", boxShadow: "0 2px 14px #9074ff20",
-    borderBottomRightRadius: 5, paddingVertical: 11, paddingHorizontal: 16 },
-  reply: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
-  message: { color: neon.white, fontSize: 16, lineHeight: 25 },
-  footer: { paddingHorizontal: 14, paddingBottom: 10, paddingTop: 6, gap: 9 },
-  composer: { flexDirection: "row", alignItems: "flex-end", borderRadius: 29, backgroundColor: neon.surface,
-    padding: 6, paddingLeft: 19, gap: 8, borderWidth: 1, borderColor: "#328b91", boxShadow: "0 0 16px #36edda18" },
-  input: { flex: 1, minHeight: 44, maxHeight: 116, padding: 0, paddingVertical: 10, fontSize: 16, color: neon.white },
-  send: { width: 44, height: 44, borderRadius: 22, backgroundColor: neon.mint, alignItems: "center", justifyContent: "center" },
-  notice: { textAlign: "center", fontSize: 11, lineHeight: 16, color: neon.muted, paddingHorizontal: 10 },
-  error: { fontSize: 14, color: "#ffabb8" },
+  bubble: { maxWidth: "80%", alignSelf: "flex-end", backgroundColor: color.green, borderRadius: 16,
+    borderBottomEndRadius: 4, paddingVertical: 10, paddingHorizontal: 12 },
+  reply: { ...ui.row, alignSelf: "flex-start", alignItems: "flex-start", backgroundColor: color.paper,
+    borderWidth: 1, borderColor: color.mint, borderRadius: 16, padding: 14 },
+  message: { color: color.ink, fontSize: 16, lineHeight: 24, fontVariant: ["tabular-nums"] },
+  footer: { paddingHorizontal: 12, paddingBottom: 10, paddingTop: 6, gap: 8 },
+  composer: { flexDirection: "row", alignItems: "flex-end", borderRadius: 25, backgroundColor: color.paper,
+    paddingRight: 6, paddingLeft: 17, gap: 8, borderWidth: 1, borderColor: color.mint, elevation: 2 },
+  input: { flex: 1, minHeight: 48, maxHeight: 108, padding: 0, paddingVertical: 11, fontSize: 16, color: color.ink },
+  send: { width: 36, height: 36, marginVertical: 6, borderRadius: 18, backgroundColor: color.green,
+    alignItems: "center", justifyContent: "center" },
+  notice: { textAlign: "center", fontSize: 12, lineHeight: 16, color: color.muted, paddingHorizontal: 10 },
+  error: ui.error,
 });
