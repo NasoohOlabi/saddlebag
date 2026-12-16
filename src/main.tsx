@@ -140,6 +140,11 @@ function LedgerApp() {
     setTab("Transactions");
   }
 
+  if (page === "Assistant" && backup && !loadError) {
+    return <Assistant records={data.entries} back={() => setPage(undefined)}
+      settings={() => setPage("Settings")} save={persist} />;
+  }
+
   return <SafeAreaView style={styles.screen}>
     <StatusBar barStyle="dark-content" />
     <View style={styles.header}>
@@ -155,7 +160,6 @@ function LedgerApp() {
       <Button label="Retry" variant="secondary" onPress={() => void load()} /></View> : !backup ?
       <ActivityIndicator accessibilityLabel="Opening ledger" style={ui.fill} color={color.green} /> : sheet ? <ArchiveSheet sheet={sheet} /> :
       page === "Settings" ? <Settings chat={() => setPage("Assistant")} /> :
-      page === "Assistant" ? <Assistant records={data.entries} settings={() => setPage("Settings")} save={persist} /> :
       tab === "Transactions" ? <FlatList data={visible} keyExtractor={row => row.id} keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content} ListHeaderComponent={<View style={ui.stack}>
           <View style={ui.between}><Text style={ui.title}>Activity</Text>
