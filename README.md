@@ -1,12 +1,12 @@
 # Saddlebag
 
-Saddlebag is a personal Android ledger built with Expo and React Native. SQLite keeps transactions, cash counts, gold lots, quotes, and imported sheets on the phone. The app opens offline and has no account or backend. The previous website and server are available in Git history at `4d5737a`.
+Saddlebag is a personal Android ledger built with Expo and React Native. SQLite keeps transactions, cash counts, gold lots, quotes, and imported sheets on the phone. The app opens offline and has no account or backend. The website has been retired.
 
 ## Back up or move a ledger
 
-On the previous website, export the ledger in Settings. Copy `saddlebag-export.json` to your phone, open **More → Import JSON**, and select it. You can also import the original `{ entries, archives }` spreadsheet JSON. The app merges by entry ID and sheet name within each workbook. Existing records take priority, so importing the same backup twice keeps your edits and skips duplicates.
+Copy an existing Saddlebag JSON backup to your phone, open **More → Import JSON**, and select it. You can also import the original `{ entries, archives }` spreadsheet JSON. The app merges by entry ID and sheet name within each workbook. Existing records take priority, so importing the same backup twice keeps your edits and skips duplicates.
 
-Use **More → Export JSON** to share a new backup. A backup includes the ledger and archived sheets. Keep the file private and save a copy before uninstalling. Android cloud backup is disabled. Login credentials, agent chat, and Telegram and MCP connections belong to the previous server. Exchange rates and gold quotes can be entered in Accounts and Gold.
+Use **More → Export JSON** to share a new backup. A backup includes the ledger and archived sheets. Keep the file private and save a copy before uninstalling. Android cloud backup is disabled. Exchange rates and gold quotes can be entered in Accounts and Gold.
 
 ## Build on Windows
 
