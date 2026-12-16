@@ -4,6 +4,7 @@ const path = require("node:path");
 
 module.exports = config => {
   const pkg = config.android.package;
+  const dev = pkg === "com.nasooholabi.saddlebag";
   withAndroidManifest(config, mod => {
     const app = AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults);
     const main = AndroidConfig.Manifest.getMainActivityOrThrow(mod.modResults);
@@ -18,10 +19,10 @@ module.exports = config => {
     main["meta-data"].push(meta("android.app.shortcuts", "@xml/ledger_shortcuts"));
     // Remove the old launcher even when prebuild reuses an existing manifest.
     app.activity = app.activity.filter(a => a.$["android:name"] !== ".ScratchLauncher");
-    component("service", ".ScratchTile", { "android:exported": "true", "android:label": "Scratch",
+    component("service", ".ScratchTile", { "android:exported": "true", "android:label": dev ? "Scratch Dev" : "Scratch",
       "android:icon": "@drawable/ic_scratch", "android:permission": "android.permission.BIND_QUICK_SETTINGS_TILE" },
       "android.service.quicksettings.action.QS_TILE");
-    component("receiver", ".CaptureWidget", { "android:exported": "false", "android:label": "Saddlebag" },
+    component("receiver", ".CaptureWidget", { "android:exported": "false", "android:label": config.name },
       "android.appwidget.action.APPWIDGET_UPDATE", { meta: [meta("android.appwidget.provider", "@xml/capture_widget")] });
     return mod;
   });
@@ -56,7 +57,7 @@ module.exports = config => {
     write("res/xml/capture_widget.xml", `<appwidget-provider ${ns} android:minWidth="240dp" android:minHeight="48dp"
       android:targetCellWidth="4" android:targetCellHeight="1" android:resizeMode="horizontal"
       android:updatePeriodMillis="0" android:initialLayout="@layout/capture_widget" android:widgetCategory="home_screen"/>`);
-    write("res/drawable/ledger_bar.xml", `<shape ${ns}><solid android:color="#175a48"/><corners android:radius="24dp"/></shape>`);
+    write("res/drawable/ledger_bar.xml", `<shape ${ns}><solid android:color="${dev ? "#5835ad" : "#175a48"}"/><corners android:radius="24dp"/></shape>`);
     write("res/layout/capture_widget.xml", `<LinearLayout ${ns} android:layout_width="match_parent" android:layout_height="match_parent"
       android:orientation="horizontal" android:background="@drawable/ledger_bar">` + each(id =>
       `<TextView android:id="@+id/${id}" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"

@@ -113,8 +113,8 @@ export function Overview({ entries, summary, rows, onEdit, viewTransactions, vie
 const styles = StyleSheet.create({
   balance: { backgroundColor: color.dark, borderRadius: 19, paddingHorizontal: 17, paddingTop: 16, paddingBottom: 8 },
   balanceTitle: { color: color.white, fontSize: 19, fontWeight: "700", marginBottom: 8 },
-  balanceLine: { borderTopWidth: 1, borderTopColor: "#3a6559", paddingVertical: 13 },
-  balanceLabel: { color: "#c2ded3", fontSize: 14, flexShrink: 1 },
+  balanceLine: { borderTopWidth: 1, borderTopColor: color.balanceLine, paddingVertical: 13 },
+  balanceLabel: { color: color.balanceLabel, fontSize: 14, flexShrink: 1 },
   balanceNumber: { color: color.white, fontSize: 23, fontWeight: "700", fontVariant: ["tabular-nums"], flexShrink: 1, textAlign: "right" },
   transaction: { flexDirection: "row", alignItems: "center", gap: 9, paddingVertical: 10, paddingHorizontal: 4, minHeight: 65 },
   direction: { width: 34, height: 34, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: color.mint },

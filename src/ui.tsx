@@ -1,7 +1,16 @@
 import type { ReactNode } from "react";
+import { applicationId, applicationName } from "expo-application";
 import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
 
-export const color = {
+export const appName = applicationName ?? "Saddlebag";
+const dev = applicationId === "com.nasooholabi.saddlebag";
+export const color = dev ? {
+  background: "#f1eff9", paper: "#fdfcff", ink: "#221a3d", muted: "#605777",
+  line: "#ded9ef", green: "#5835ad", mint: "#e5ddff", dark: "#302066",
+  balanceLine: "#59468c", balanceLabel: "#ded5ff",
+  gold: "#bb793b", red: "#a43d34", white: "#ffffff",
+} : {
+  balanceLine: "#3a6559", balanceLabel: "#c2ded3",
   background: "#edf1ee", paper: "#fbfcfa", ink: "#152b25", muted: "#52675f",
   line: "#d8e1da", green: "#175a48", mint: "#d5ebe0", dark: "#103b32",
   gold: "#c9934b", red: "#a43d34", white: "#ffffff",

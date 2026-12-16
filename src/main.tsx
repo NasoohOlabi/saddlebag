@@ -17,7 +17,7 @@ import { summarize, type Archive, type Entry } from "./ledger.ts";
 import { Overview, Pending, TransactionItem } from "./overview.tsx";
 import { monthlyTotals, schedules } from "./recurring.ts";
 import { payRecurring, deleteEntry, mergeBackup, readLedger, saveEntry } from "./storage.ts";
-import { Button, Choices, color, Field, Section, ui } from "./ui.tsx";
+import { appName, Button, Choices, color, Field, Section, ui } from "./ui.tsx";
 
 const tabs = [
   { title: "Overview", icon: "grid-outline" }, { title: "Transactions", icon: "swap-vertical-outline" },
@@ -229,7 +229,7 @@ function LedgerApp() {
     <StatusBar barStyle="dark-content" />
     <View style={styles.header}>
       <View style={ui.fill}>
-        <Text style={styles.brand}>Saddlebag</Text>
+        <Text style={styles.brand}>{appName}</Text>
         <Text accessibilityRole="header" style={styles.pageTitle}>{sheet?.tab ?? tab}</Text>
       </View>
       {sheet ? <Button label="Back to sheets" variant="secondary" onPress={() => setSheet(undefined)} /> :

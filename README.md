@@ -47,6 +47,8 @@ Use **More → Export JSON** to share a new backup. A backup includes the ledger
 
 ## Build on Windows
 
+Local builds use **Saddlebag Dev**, a purple bag with a turquoise code symbol, and a violet interface. GitHub releases use **Saddlebag**, the original orange bag and green interface. The package IDs and data stores remain separate.
+
 Use Node.js 24 and a JDK 17 toolchain. If Windows has several JDKs, set `JAVA_HOME` to JDK 17 in your build shell. Install Android SDK Platform-Tools, Android 37.0, Build Tools 36.0.0 and 37.0.0, NDK 27.1.12297006, and CMake 3.22.1. Configure `ANDROID_HOME` and add `$env:ANDROID_HOME\platform-tools` to your Path.
 
 ```powershell

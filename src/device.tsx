@@ -3,7 +3,7 @@ import { Alert, AppState, Modal, Text, View } from "react-native";
 import * as Auth from "expo-local-authentication";
 import * as Notifications from "expo-notifications";
 import Storage from "expo-sqlite/kv-store";
-import { Button, color, Section, ui } from "./ui.tsx";
+import { appName, Button, color, Section, ui } from "./ui.tsx";
 
 const lockKey = "device.lock";
 export const Locked = createContext(false);
@@ -14,7 +14,7 @@ Notifications.setNotificationHandler({
   }),
 });
 const authenticate = () => Auth.authenticateAsync({
-  promptMessage: "Unlock Saddlebag", biometricsSecurityLevel: "strong", disableDeviceFallback: false,
+  promptMessage: "Unlock " + appName, biometricsSecurityLevel: "strong", disableDeviceFallback: false,
 });
 
 export function DeviceGate({ children }: { children: ReactNode }) {
@@ -44,7 +44,7 @@ export function DeviceGate({ children }: { children: ReactNode }) {
     {started && <Locked.Provider value={locked}>{children}</Locked.Provider>}
     {locked && <Modal visible onRequestClose={() => {}}>
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: color.background, gap: 16 }}>
-        <Text style={ui.title}>Saddlebag is locked</Text>
+        <Text style={ui.title}>{appName} is locked</Text>
         <Button label="Unlock" disabled={checking} onPress={() => void unlock()} />
         {!!error && <Text style={ui.error}>{error}</Text>}
       </View>
@@ -89,7 +89,7 @@ export function DeviceSettings() {
         }
         await Notifications.scheduleNotificationAsync({
           identifier: reminder,
-          content: { title: "Saddlebag", body: "Time for your daily review." },
+          content: { title: appName, body: "Time for your daily review." },
           trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, channelId: reminder, hour: 20, minute: 0 },
         });
       }
