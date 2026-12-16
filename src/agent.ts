@@ -17,7 +17,7 @@ const tools = [
     description: "Read a ledger topic. Optional month YYYY-MM for cashFlow or transactions. Optional search filters transactions by description or account.",
     parameters: z.toJSONSchema(lookup, { target: "openapi-3.0" }) },
   { type: "function", name: "draft", strict: false,
-    description: "Prepare one new entry for user review. Expense negative, income positive. Dates YYYY-MM-DD. Never saves.",
+    description: "Prepare one new entry for user review. Expense negative, income positive. Dates YYYY-MM-DD. Omit time unless the user specifies HH:mm. Never saves.",
     parameters: { type: "object", properties: { entry: { anyOf: entry.options.map(option => {
       const { $schema, ...schema } = z.toJSONSchema(option);
       return schema;

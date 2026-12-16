@@ -203,7 +203,7 @@ export function Assistant({ records, settings, save, back }: {
       </View>
       <Text style={chat.notice}>OpenAI receives recent chat and requested ledger details. API charges apply.</Text>
     </View>
-    {review && draft && <Editor request={{ kind: draft.kind, draft }} saving={busy} close={() => setReview(false)}
+    {review && draft && <Editor records={records} request={{ kind: draft.kind, draft }} saving={busy} close={() => setReview(false)}
       remove={() => {}} save={async value => {
         setBusy(true);
         try {

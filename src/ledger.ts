@@ -14,6 +14,7 @@ export const exchangeQuote = z.object({
 export const transaction = z.object({
   kind: z.literal("transaction"),
   date,
+  time: z.iso.time({ precision: -1 }).optional(),
   dateBasis: z.enum(["approximate", "posted"]).optional(),
   description: label,
   account: label,

@@ -3,6 +3,7 @@ import test from "node:test";
 import { decodeBackup, encodeBackup } from "../src/backup.ts";
 import { cashFlowHistory, groupCashFlow } from "../src/cash-flow.ts";
 import { summarize } from "../src/ledger.ts";
+import { transactionStamp } from "../src/format.ts";
 
 const sale = { kind: "transaction", category: "Income", account: "Cash", date: "2026-03-02",
   description: "Sale", amount: 15000, currency: "SYP_OLD", amountEstimated: true };
@@ -10,6 +11,18 @@ const lot = { kind: "gold", description: "Ring", karat: "21K", grams: 2,
   purchasedOn: null, recordedOn: "2026-03-02", costUsd: null };
 const quote = { kind: "quote", date: "2026-03-02", karat: "21K", usdPerGram: 50 };
 const sheet = { workbook: "Ledger", tab: "March", rows: [["Sale", 15000, null]] };
+
+test("exact transactions use local save time and preserve it in backups", () => {
+  const now = new Date(2026, 2, 2, 9, 5);
+  const stamp = transactionStamp("", true, false, "", now);
+  assert.deepEqual(stamp, { date: "2026-03-02", time: "09:05" });
+  const backup = { entries: [{ id: "sale", entry: { ...sale, ...stamp } }], archives: [] };
+  assert.deepEqual(decodeBackup(encodeBackup(backup)).entries, backup.entries);
+  assert.equal(transactionStamp(sale.date, true, true, "08:40", now).time, "08:40");
+  assert.equal(transactionStamp(sale.date, true, true, "", now).time, undefined);
+  assert.equal(transactionStamp("2026-03-01", true, false, "", now).time, undefined);
+  assert.equal(transactionStamp(sale.date, false, false, "08:40", now).time, undefined);
+});
 
 test("web exports preserve original entries, archived sheets and cached gold prices", () => {
   const backup = decodeBackup(JSON.stringify({ ledger: { entries: [{ id: "sale", entry: sale }, { id: "lot", entry: lot }],

@@ -2,6 +2,10 @@
 
 Saddlebag is a personal Android ledger built with Expo and React Native. SQLite keeps transactions, cash counts, gold lots, quotes, and imported sheets on the phone. The app opens offline and has no account or backend. The website has been retired.
 
+## Add a transaction
+
+Select an account from previous transactions and cash counts, or choose **+ New account**. New exact transactions default to the phone’s local date and time when saved. **More details** lets you change the date, enter a 24-hour time, set certainty or add notes. Older dates and approximate or posting dates do not receive an automatic time.
+
 ## Optional OpenAI assistant
 
 Tap the floating chat button above the navigation bar on any main tab. Back returns to the same tab and scroll position. Open the gear in chat or **More → Settings** to enter, replace or remove your OpenAI API key. Saving it is local. The assistant connects directly to the OpenAI Responses API using GPT-5.4 mini when you send a message. API charges apply. The ledger works without a key or internet connection.

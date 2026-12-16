@@ -18,7 +18,7 @@ export function TransactionItem({ row, onPress }: { row: TransactionRow; onPress
     </View>
     <View style={ui.fill}>
       <Text style={ui.label}>{entry.description}</Text>
-      <Text style={ui.muted}>{entry.account} · {entry.date}</Text>
+      <Text style={ui.muted}>{entry.account} · {entry.date}{entry.time ? " · " + entry.time : ""}</Text>
       <Text style={ui.muted}>{entry.category}{entry.dateBasis === "posted" ? " · Date unknown" : entry.dateBasis ? " · Approx. date" : ""}</Text>
     </View>
     <Text style={[ui.amount, styles.transactionAmount]}>{entry.amountEstimated ? "≈ " : ""}{entry.amount > 0 ? "+" : ""}{money(entry.currency, entry.amount)}</Text>

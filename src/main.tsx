@@ -125,7 +125,7 @@ function LedgerApp() {
 
   const summary = useMemo(() => summarize(data.entries), [data]);
   const transactions = useMemo(() => data.entries.flatMap(({ id, entry }) => entry.kind === "transaction" ? [{ id, entry }] : [])
-    .sort((a, b) => b.entry.date.localeCompare(a.entry.date)), [data]);
+    .sort((a, b) => b.entry.date.localeCompare(a.entry.date) || (b.entry.time ?? "").localeCompare(a.entry.time ?? "")), [data]);
   const accountNames = useMemo(() => [...new Set(transactions.map(row => row.entry.account))].sort(), [transactions]);
   const search = query.trim().toLowerCase();
   const visible = transactions.filter(({ entry }) => (!account || entry.account === account) &&
@@ -206,7 +206,7 @@ function LedgerApp() {
       </View>
       <Text style={[styles.tabText, tab === title && { color: color.dark, fontWeight: "700" }]}>{title}</Text>
     </Pressable>)}</View>
-    {edit && <Editor request={edit} saving={busy} close={() => setEdit(undefined)} save={persist} remove={remove} />}
+    {edit && <Editor records={data.entries} request={edit} saving={busy} close={() => setEdit(undefined)} save={persist} remove={remove} />}
   </SafeAreaView>
   </View>
   {page === "Assistant" && <Assistant records={data.entries} back={() => setPage(undefined)}
