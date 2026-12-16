@@ -39,7 +39,8 @@ module.exports = config => {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, data);
     };
-    write("java/" + pkg.replaceAll(".", "/") + "/Capture.kt", fs.readFileSync(path.join(__dirname, "android/Capture.kt")));
+    const capture = fs.readFileSync(path.join(__dirname, "android/Capture.kt"), "utf8");
+    write("java/" + pkg.replaceAll(".", "/") + "/Capture.kt", capture.replace(/^package .+/, "package " + pkg));
     const ns = 'xmlns:android="http://schemas.android.com/apk/res/android"';
     const actions = { scratch: "Scratch", expense: "Expense", chat: "Assistant" };
     const each = render => Object.entries(actions).map(([id, label]) => render(id, label)).join("\n");
