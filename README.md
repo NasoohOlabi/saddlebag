@@ -2,6 +2,16 @@
 
 Saddlebag is a personal Android ledger built with Expo and React Native. SQLite keeps transactions, cash counts, gold lots, quotes, and imported sheets on the phone. The app opens offline and has no account or backend. The website has been retired.
 
+## Optional OpenAI assistant
+
+Open **More → Settings** to enter, replace or remove your OpenAI API key. Saving it is local. **More → Open assistant** connects directly to the OpenAI Responses API using GPT-5.4 mini when you send a message. API charges apply. The ledger works without a key or internet connection.
+
+The phone runs the tool loop. It can look up balances, monthly cash flow, transactions, gold, pending income and the latest saved exchange rate. It can draft one new entry at a time. Review it in the editor and tap **Save entry** to write it. Leaving the assistant discards unsaved drafts.
+
+The last 40 chat messages are kept in local SQLite. **Clear chat** removes that history. Each request sends up to 12 recent messages and any requested tool results to OpenAI with `store: false`. Transaction searches return up to 30 matches. Notes and archived sheets are excluded from lookups. Chat and keys are excluded from JSON exports.
+
+Expo SecureStore encrypts the key using Android Keystore. The app needs the plaintext key at runtime. Use a dedicated restricted key on a trusted personal device. [OpenAI recommends server-side keys](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety) for distributed apps. Removing a key locally does not revoke it at OpenAI.
+
 ## Back up or move a ledger
 
 Copy an existing Saddlebag JSON backup to your phone, open **More → Import JSON**, and select it. You can also import the original `{ entries, archives }` spreadsheet JSON. The app merges by entry ID and sheet name within each workbook. Existing records take priority, so importing the same backup twice keeps your edits and skips duplicates.

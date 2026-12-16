@@ -8,6 +8,7 @@ import { Button, Choices, color, Field, ui } from "./ui.tsx";
 export type EditRequest = {
   kind: Entry["kind"] | "settle";
   record?: EntryRecord;
+  draft?: Entry;
   account?: string;
   denomination?: (typeof currency.options)[number];
 };
@@ -24,7 +25,7 @@ export function Editor({ request, saving, close, save, remove }: {
   remove: (id: string) => void;
 }) {
   const { kind, record } = request;
-  const existing = record?.entry;
+  const existing = record?.entry ?? request.draft;
   const [description, setDescription] = useState(existing && "description" in existing ? existing.description : "");
   const [account, setAccount] = useState(existing && "account" in existing ? existing.account : request.account ?? "");
   const [denomination, setDenomination] = useState(existing && "currency" in existing ? existing.currency : request.denomination ?? "USD");

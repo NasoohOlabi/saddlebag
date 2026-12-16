@@ -7,6 +7,7 @@ import { ActivityIndicator, Alert, BackHandler, FlatList, Pressable, ScrollView,
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { decodeBackup, encodeBackup, type Backup } from "./backup.ts";
 import { Editor, type EditRequest } from "./editor.tsx";
+import { Assistant, Settings } from "./assistant.tsx";
 import { money, today } from "./format.ts";
 import { Accounts, Gold } from "./holdings.tsx";
 import { summarize, type Archive, type Entry } from "./ledger.ts";
@@ -36,6 +37,7 @@ function ArchiveSheet({ sheet }: { sheet: Archive }) {
 function LedgerApp() {
   const [backup, setBackup] = useState<Backup>();
   const [tab, setTab] = useState<Tab>("Overview");
+  const [page, setPage] = useState<"Assistant" | "Settings">();
   const [sheet, setSheet] = useState<Archive>();
   const [edit, setEdit] = useState<EditRequest>();
   const [query, setQuery] = useState("");
@@ -54,12 +56,13 @@ function LedgerApp() {
   useEffect(() => { void load(); }, []);
   useEffect(() => {
     const handler = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (page) { setPage(undefined); return true; }
       if (sheet) { setSheet(undefined); return true; }
       if (tab !== "Overview") { setTab("Overview"); return true; }
       return false;
     });
     return () => handler.remove();
-  }, [sheet, tab]);
+  }, [page, sheet, tab]);
 
   async function run(action: () => Promise<void>) {
     if (locked.current) return;
@@ -142,14 +145,17 @@ function LedgerApp() {
     <View style={styles.header}>
       <View style={ui.fill}>
         <Text style={styles.brand}>Saddlebag</Text>
-        <Text accessibilityRole="header" style={styles.pageTitle}>{sheet?.tab ?? tab}</Text>
+        <Text accessibilityRole="header" style={styles.pageTitle}>{page ?? sheet?.tab ?? tab}</Text>
       </View>
-      {sheet ? <Button label="Back to sheets" variant="secondary" onPress={() => setSheet(undefined)} /> :
+      {page ? <Button label="Back to More" variant="secondary" onPress={() => setPage(undefined)} /> :
+        sheet ? <Button label="Back to sheets" variant="secondary" onPress={() => setSheet(undefined)} /> :
         backup && tab !== "More" && <Button label={primary.label} onPress={() => setEdit({ kind: primary.kind, account: tab === "Transactions" ? account : undefined })} />}
     </View>
     {loadError ? <View style={styles.content}><Text style={ui.error}>Couldn’t open the local ledger.</Text>
       <Button label="Retry" variant="secondary" onPress={() => void load()} /></View> : !backup ?
       <ActivityIndicator accessibilityLabel="Opening ledger" style={ui.fill} color={color.green} /> : sheet ? <ArchiveSheet sheet={sheet} /> :
+      page === "Settings" ? <Settings chat={() => setPage("Assistant")} /> :
+      page === "Assistant" ? <Assistant records={data.entries} settings={() => setPage("Settings")} save={persist} /> :
       tab === "Transactions" ? <FlatList data={visible} keyExtractor={row => row.id} keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content} ListHeaderComponent={<View style={ui.stack}>
           <View style={ui.between}><Text style={ui.title}>Activity</Text>
@@ -168,6 +174,13 @@ function LedgerApp() {
         {tab === "Accounts" && <Accounts summary={summary} entries={data.entries} onEdit={setEdit} viewAccount={viewTransactions} />}
         {tab === "Gold" && <Gold summary={summary} entries={data.entries} onEdit={setEdit} />}
         {tab === "More" && <>
+          <Section title="Assistant">
+            <Text style={ui.muted}>Ask about your ledger or prepare an entry with OpenAI.</Text>
+            <View style={ui.wrap}>
+              <Button label="Open assistant" onPress={() => setPage("Assistant")} />
+              <Button label="Settings" variant="secondary" onPress={() => setPage("Settings")} />
+            </View>
+          </Section>
           <Section title="Ledger data">
             <Text style={ui.muted}>Your ledger is stored on this device. Export a JSON backup to move it to another phone.</Text>
             <View style={ui.wrap}><Button label="Import JSON" onPress={importFile} disabled={busy} />
@@ -185,7 +198,7 @@ function LedgerApp() {
       </ScrollView>}
     <View accessibilityRole="tablist" style={styles.tabs}>{tabs.map(({ title, icon }) => <Pressable key={title}
       accessibilityRole="tab" accessibilityState={{ selected: title === tab }}
-      onPress={() => { setTab(title); setSheet(undefined); }} style={styles.tab}>
+      onPress={() => { setTab(title); setPage(undefined); setSheet(undefined); }} style={styles.tab}>
       <View style={styles.tabIcon}>
         {tab === title && <View pointerEvents="none" style={styles.activeTab} />}
         <Ionicons name={icon} size={21} color={tab === title ? color.dark : color.muted} />
