@@ -2,7 +2,7 @@ import * as SecureStore from "expo-secure-store";
 import Storage from "expo-sqlite/kv-store";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { ActivityIndicator, Alert, Keyboard, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ask, ChatError, model, type Message } from "./agent.ts";
 import { Editor } from "./editor.tsx";
@@ -136,7 +136,8 @@ export function Assistant({ records, settings, save, back }: {
     ]);
   }
 
-  return <SafeAreaView style={chat.screen}>
+  return <KeyboardAvoidingView style={chat.screen} behavior="padding">
+  <SafeAreaView style={ui.fill}>
     <StatusBar barStyle="dark-content" />
     <View style={chat.header}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back to ledger" onPress={back} style={chat.control}>
@@ -215,7 +216,8 @@ export function Assistant({ records, settings, save, back }: {
           remember([...messages, { role: "assistant", content: "Entry saved on this phone." }]);
         } finally { setBusy(false); }
       }} />}
-  </SafeAreaView>;
+  </SafeAreaView>
+  </KeyboardAvoidingView>;
 }
 
 const chat = StyleSheet.create({
