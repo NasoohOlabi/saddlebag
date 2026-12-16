@@ -11,6 +11,7 @@ function open() {
     try {
       await db.execAsync(`
         PRAGMA journal_mode = WAL;
+        CREATE TABLE IF NOT EXISTS scratch (id TEXT PRIMARY KEY, data TEXT NOT NULL, posted INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS entries (id TEXT NOT NULL PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS archives (
           workbook TEXT NOT NULL, tab TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (workbook, tab)
@@ -52,6 +53,42 @@ export async function saveEntry(value: Entry, id?: string) {
 export async function deleteEntry(id: string) {
   const db = await open();
   await db.runAsync("DELETE FROM entries WHERE id = ?", id);
+}
+
+export type ScratchNote = {
+  id: string; created: string; text: string; strokes: string[]; photo?: string;
+  transcript?: string; draft?: Partial<import("./ledger.ts").Transaction>;
+};
+
+export async function scratchList() {
+  return (await open()).getAllAsync<{ id: string; title: string; created: string; posted: number }>(
+    `SELECT id, posted, json_extract(data,'$.created') AS created,
+      coalesce(nullif(json_extract(data,'$.text'),''), nullif(json_extract(data,'$.transcript'),''),
+      CASE WHEN json_extract(data,'$.photo') IS NULL THEN 'Handwriting' ELSE 'Image' END) AS title
+      FROM scratch ORDER BY rowid DESC`);
+}
+
+export async function readScratch(id: string): Promise<ScratchNote> {
+  const row = await (await open()).getFirstAsync<{ data: string }>("SELECT data FROM scratch WHERE id=?", id);
+  if (!row) throw new Error("Missing scratch note");
+  return JSON.parse(row.data);
+}
+
+export async function writeScratch(note: ScratchNote) {
+  await (await open()).runAsync("INSERT INTO scratch(id,data) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+    note.id, JSON.stringify(note));
+}
+
+export async function removeScratch(id: string) {
+  await (await open()).runAsync("DELETE FROM scratch WHERE id=?", id);
+}
+
+export async function postScratch(id: string, value: Entry) {
+  await (await open()).withExclusiveTransactionAsync(async tx => {
+    const result = await tx.runAsync("UPDATE scratch SET posted=1 WHERE id=? AND posted=0", id);
+    if (!result.changes) throw new Error("Already posted");
+    await tx.runAsync("INSERT INTO entries VALUES (?,?)", randomUUID(), JSON.stringify(entry.parse(value)));
+  });
 }
 
 export async function mergeBackup(backup: Backup) {

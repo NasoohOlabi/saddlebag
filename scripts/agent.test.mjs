@@ -1,6 +1,29 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ask, ChatError } from "../src/agent.ts";
+import { parseScratch } from "../src/scratch-ai.ts";
+
+test("Scratch sends only the selected inputs and leaves missing account and currency blank", async () => {
+  const note = { created: "2026-03-02 14:55", text: "Lunch", id: "private-id", transcript: "old private result" };
+  const images = ["data:image/jpeg;base64,abc", "data:image/png;base64,xyz"];
+  const reply = transaction => result({ type: "message", content: [{ type: "output_text",
+    text: JSON.stringify({ transcript: "Lunch 12", transaction }) }] });
+  const parsed = await parseScratch("dummy", note, images, new AbortController().signal, async (_, options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(body.store, false);
+    assert.equal(body.tools, undefined);
+    assert.doesNotMatch(options.body, /private-id|old private result|dummy/);
+    assert.deepEqual(body.input[0].content.slice(1).map(img => img.image_url), images);
+    return reply({ description: "Lunch", date: null, time: null, amount: 12, category: "Expense", currency: null, account: null });
+  });
+  assert.equal(parsed.draft.amount, -12);
+  assert.equal(parsed.draft.account, undefined);
+  assert.equal(parsed.draft.currency, undefined);
+  assert.equal(parsed.draft.time, "14:55");
+  assert.equal(parsed.draft.date, "2026-03-02");
+  const onlyText = await parseScratch("dummy", note, [], new AbortController().signal, async () => reply(null));
+  assert.deepEqual(onlyText, { transcript: "Lunch 12" });
+});
 
 const records = [{ id: "private-id", entry: { kind: "transaction", account: "Pocket", date: "2026-01-02",
   description: "Lunch", currency: "SYP_OLD", amount: -1500, category: "Expense", note: "private-note" } }];

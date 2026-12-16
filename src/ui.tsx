@@ -44,7 +44,7 @@ export function Button({ label, onPress, variant, disabled }: {
 }
 
 export function Choices<T extends string>({ label, values, value, onChange, display }: {
-  label: string; values: readonly T[]; value: T; onChange: (value: T) => void; display?: (value: T) => string;
+  label: string; values: readonly T[]; value: T | undefined; onChange: (value: T) => void; display?: (value: T) => string;
 }) {
   return <View style={{ gap: 6 }}>
     <Text style={ui.label}>{label}</Text>

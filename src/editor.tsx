@@ -10,6 +10,7 @@ export type EditRequest = {
   kind: Entry["kind"] | "settle";
   record?: EntryRecord;
   draft?: Entry;
+  scratch?: Partial<import("./ledger.ts").Transaction>;
   account?: string;
   denomination?: (typeof currency.options)[number];
 };
@@ -50,20 +51,21 @@ export function Editor({ records, request, saving, close, save, remove }: {
 }) {
   const { kind, record } = request;
   const existing = record?.entry ?? request.draft;
-  const [description, setDescription] = useState(existing && "description" in existing ? existing.description : "");
-  const [account, setAccount] = useState(existing && "account" in existing ? existing.account : request.account ?? "");
+  const scratch = request.scratch;
+  const [description, setDescription] = useState(existing && "description" in existing ? existing.description : scratch?.description ?? "");
+  const [account, setAccount] = useState(existing && "account" in existing ? existing.account : scratch?.account ?? request.account ?? "");
   const accounts = [...new Set(records.flatMap(({ entry }) => "account" in entry ? [entry.account] : []))].sort();
   const [custom, setCustom] = useState(!accounts.length || (!!account && !accounts.includes(account)));
-  const [denomination, setDenomination] = useState(existing && "currency" in existing ? existing.currency : request.denomination ?? "USD");
-  const [date, setDate] = useState(existing && "date" in existing ? existing.date : existing?.kind === "gold" ? existing.recordedOn : today());
-  const [amount, setAmount] = useState(existing && "amount" in existing ? String(existing.amount) : "");
-  const [category, setCategory] = useState(existing?.kind === "transaction" ? existing.category : "Expense");
+  const [denomination, setDenomination] = useState(existing && "currency" in existing ? existing.currency : scratch ? scratch.currency : request.denomination ?? "USD");
+  const [date, setDate] = useState(existing && "date" in existing ? existing.date : existing?.kind === "gold" ? existing.recordedOn : scratch?.date ?? today());
+  const [amount, setAmount] = useState(existing && "amount" in existing ? String(existing.amount) : String(scratch?.amount ?? ""));
+  const [category, setCategory] = useState(existing?.kind === "transaction" ? existing.category : scratch?.category ?? "Expense");
   const [basis, setBasis] = useState<"exact" | "approximate" | "posted">(existing?.kind === "transaction" ? existing.dateBasis ?? "exact" : "exact");
   const [estimated, setEstimated] = useState(existing?.kind === "transaction" && existing.amountEstimated ? "Estimated" : "Exact");
   const [note, setNote] = useState(existing && "note" in existing ? existing.note ?? "" : "");
-  const [details, setDetails] = useState(!!existing || !!note);
-  const [time, setTime] = useState(existing?.kind === "transaction" ? existing.time ?? "" : "");
-  const [dateChanged, setDateChanged] = useState(false);
+  const [details, setDetails] = useState(!!existing || !!scratch || !!note);
+  const [time, setTime] = useState(existing?.kind === "transaction" ? existing.time ?? "" : scratch?.time ?? "");
+  const [dateChanged, setDateChanged] = useState(!!scratch);
   const [period, setPeriod] = useState(existing?.kind === "pendingIncome" ? existing.period : "");
   const [purity, setPurity] = useState(existing && "karat" in existing ? existing.karat : "21K");
   const [grams, setGrams] = useState(existing?.kind === "gold" ? String(existing.grams) : "");
@@ -88,7 +90,7 @@ export function Editor({ records, request, saving, close, save, remove }: {
         }
         if (dateChanged && !date && basis !== "posted") { setError("Enter a date (YYYY-MM-DD)."); return; }
         const stamp = transactionStamp(!existing && !dateChanged && basis === "exact" ? "" : date,
-          basis === "exact", !!record, time);
+          basis === "exact", !!record || !!scratch, time);
         data = { kind, description, account, ...stamp, currency: denomination, category, note,
           amount: signed,
           dateBasis: basis === "exact" ? undefined : basis, amountEstimated: estimated === "Estimated" ? true : undefined };

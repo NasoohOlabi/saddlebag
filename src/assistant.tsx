@@ -9,7 +9,7 @@ import { Editor } from "./editor.tsx";
 import type { Entry, EntryRecord } from "./ledger.ts";
 import { Button, color, Field, Section, ui } from "./ui.tsx";
 
-const secret = "saddlebag.openai";
+export const secret = "saddlebag.openai";
 const history = "assistant.history";
 const privacy = "When you send a message, OpenAI receives recent chat and requested ledger details. API charges apply.";
 

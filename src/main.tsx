@@ -8,6 +8,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { decodeBackup, encodeBackup, type Backup } from "./backup.ts";
 import { Editor, type EditRequest } from "./editor.tsx";
 import { Assistant, Settings } from "./assistant.tsx";
+import { Scratch } from "./scratch.tsx";
 import { money, today } from "./format.ts";
 import { Accounts, Gold } from "./holdings.tsx";
 import { summarize, type Archive, type Entry } from "./ledger.ts";
@@ -37,6 +38,7 @@ function ArchiveSheet({ sheet }: { sheet: Archive }) {
 function LedgerApp() {
   const [backup, setBackup] = useState<Backup>();
   const [tab, setTab] = useState<Tab>("Overview");
+  const [scratch, setScratch] = useState(false);
   const [page, setPage] = useState<"Assistant" | "Settings" | "Chat settings">();
   const [sheet, setSheet] = useState<Archive>();
   const [edit, setEdit] = useState<EditRequest>();
@@ -191,11 +193,17 @@ function LedgerApp() {
           </Section>
         </>}
       </ScrollView>}
-      {backup && !sheet && !loadError && !page && <Pressable accessibilityRole="button"
+      {backup && !sheet && !loadError && !page && <View style={styles.shortcuts}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Scratch"
+          onPress={() => { Keyboard.dismiss(); setScratch(true); }} style={styles.scratchButton}>
+          <Ionicons name="pencil" size={19} color={color.dark} />
+          <Text style={ui.label}>Scratch</Text>
+        </Pressable>
+      <Pressable accessibilityRole="button"
         accessibilityLabel="Open assistant" onPress={() => { Keyboard.dismiss(); setPage("Assistant"); }}
         style={({ pressed }) => [styles.chatButton, pressed && { backgroundColor: color.dark }]}>
         <Ionicons name="chatbubble-ellipses" size={26} color={color.paper} />
-      </Pressable>}
+      </Pressable></View>}
     </View>
     <View accessibilityRole="tablist" style={styles.tabs}>{tabs.map(({ title, icon }) => <Pressable key={title}
       accessibilityRole="tab" accessibilityState={{ selected: title === tab }}
@@ -211,6 +219,7 @@ function LedgerApp() {
   </View>
   {page === "Assistant" && <Assistant records={data.entries} back={() => setPage(undefined)}
     settings={() => setPage("Chat settings")} save={persist} />}
+  {scratch && <Scratch records={data.entries} close={() => setScratch(false)} reload={load} />}
   {(page === "Settings" || page === "Chat settings") && <SafeAreaView style={[styles.screen, StyleSheet.absoluteFill]}>
     <View style={styles.header}>
       <Text accessibilityRole="header" style={[styles.pageTitle, ui.fill]}>Settings</Text>
@@ -233,7 +242,9 @@ const styles = StyleSheet.create({
   brand: { color: color.green, fontWeight: "700", fontSize: 13, marginBottom: 2 },
   pageTitle: { color: color.ink, fontSize: 27, lineHeight: 34, fontWeight: "700", letterSpacing: -0.65 },
   content: { paddingHorizontal: 14, paddingBottom: 88, paddingTop: 4, gap: 12 },
-  chatButton: { position: "absolute", end: 16, bottom: 16, width: 56, height: 56, borderRadius: 28,
+  shortcuts: { position: "absolute", end: 16, bottom: 16, ...ui.row },
+  scratchButton: { ...ui.row, gap: 6, height: 48, paddingHorizontal: 16, backgroundColor: color.mint, elevation: 4, borderRadius: 24 },
+  chatButton: { width: 56, height: 56, borderRadius: 28,
     backgroundColor: color.green, elevation: 6, alignItems: "center", justifyContent: "center" },
   tabs: { flexDirection: "row", paddingVertical: 5, borderTopWidth: 1, borderTopColor: color.line, backgroundColor: color.paper },
   tab: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", gap: 2 },
