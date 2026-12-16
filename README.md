@@ -19,6 +19,12 @@ Tap **Scratch** beside chat on any main tab. Write on the pad with a pen or fing
 
 **Parse with AI** asks before sending the selected note, its capture date and time, handwriting and image directly to OpenAI. API charges apply. Review the transcription and any proposed transaction. Missing dates default to the capture date. Fill in missing details and check the amount, currency and date before saving. A note can post one transaction. Deleting a note leaves posted entries intact.
 
+## Recurring payments
+
+Open **Transactions > Recurring payments** to add, edit or delete a schedule. Enter a positive cost. Leave unknown dates blank. The monthly budget groups costs by currency, counts a 30-day renewal once per month and divides annual costs by 12. Chat can look up these schedules, including last paid and next due, and draft new ones for review.
+
+Schedules never charge an account or affect balances by themselves. Choose **Record expense**, check the account and date, and save to post one expense and advance one cycle from the scheduled date (or payment date if unknown). Short months use their final day when needed. For an expense already recorded elsewhere, edit the schedule dates directly. Editing or deleting a posted transaction leaves the schedule unchanged. JSON exports include schedules.
+
 ## Add a transaction
 
 Select an account from previous transactions and cash counts, or choose **+ New account**. New exact transactions default to the phone’s local date and time when saved. **More details** lets you change the date, enter a 24-hour time, set certainty or add notes. Older dates and approximate or posting dates do not receive an automatic time.

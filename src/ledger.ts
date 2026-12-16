@@ -28,8 +28,16 @@ export const goldQuote = z.object({
   kind: z.literal("quote"), date, karat, usdPerGram: positive.max(100000),
   source: z.url({ protocol: /^https$/ }).max(400).optional(), note,
 });
+export const recurring = z.object({
+  kind: z.literal("recurring"), description: label, amount: positive, currency,
+  interval: z.enum(["Monthly", "30 days", "Annual"]),
+  lastPaid: date.optional(), nextDue: date.optional(), anchorDay: z.number().int().min(1).max(31).optional(),
+  amountEstimated: z.literal(true).optional(), account: label.optional(), note,
+});
+export type Recurring = z.infer<typeof recurring>;
+
 export const entry = z.discriminatedUnion("kind", [
-  transaction,
+  transaction, recurring,
   z.object({ kind: z.literal("balance"), date, account: label, amount, currency, note }),
   z.object({
     kind: z.literal("gold"), description: label, karat, grams: positive.max(100000),

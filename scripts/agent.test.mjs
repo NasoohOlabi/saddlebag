@@ -71,3 +71,18 @@ test("limits tool rounds and never shows the raw API error", async () => {
   await assert.rejects(run(async () => new Response("sensitive", { status: 401 })),
     e => e instanceof ChatError && !e.message.includes("sensitive") && e.message.includes("Settings"));
 });
+
+test("chat looks up recurring bills without notes or unrelated transactions", async () => {
+  const plan = { kind: "recurring", description: "Membership", amount: 60, currency: "USD",
+    interval: "Annual", nextDue: "2027-01-10" };
+  let round = 0;
+  await ask("key", history, [...records, { id: "private-id", entry: { ...plan, note: "private-note" } }],
+    new AbortController().signal, async (_, options) => {
+      assert.doesNotMatch(options.body, /private-note|private-id|Lunch/);
+      if (!round++) return result(call("lookup", { topic: "recurring" }));
+      assert.deepEqual(JSON.parse(JSON.parse(options.body).input.at(-1).output),
+        { plans: [plan], monthlyBudget: [{ currency: "USD", amount: 5 }] });
+      return result({ type: "message", content: [{ type: "output_text", text: "5 USD" }] });
+    });
+  assert.equal(round, 2);
+});

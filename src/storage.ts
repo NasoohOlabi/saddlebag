@@ -1,6 +1,7 @@
 import { randomUUID } from "expo-crypto";
 import { openDatabaseAsync, type SQLiteDatabase } from "expo-sqlite";
 import type { Backup } from "./backup.ts";
+import { advance } from "./recurring.ts";
 import { archive, entry, type Entry } from "./ledger.ts";
 
 let database: Promise<SQLiteDatabase> | undefined;
@@ -48,6 +49,18 @@ export async function saveEntry(value: Entry, id?: string) {
   } else {
     await db.runAsync("INSERT INTO entries (id, data) VALUES (?, ?)", randomUUID(), data);
   }
+}
+
+export async function payRecurring(id: string, value: Entry) {
+  if (value.kind !== "transaction" || value.category !== "Expense" || value.amount >= 0)
+    throw new Error("Expected an expense");
+  await (await open()).withExclusiveTransactionAsync(async tx => {
+    const row = await tx.getFirstAsync<{ data: string }>("SELECT data FROM entries WHERE id=?", id);
+    const plan = row && entry.parse(JSON.parse(row.data));
+    if (plan?.kind !== "recurring") throw new Error("Schedule unavailable");
+    await tx.runAsync("UPDATE entries SET data=? WHERE id=?", JSON.stringify(entry.parse(advance(plan, value.date))), id);
+    await tx.runAsync("INSERT INTO entries VALUES (?,?)", randomUUID(), JSON.stringify(entry.parse(value)));
+  });
 }
 
 export async function deleteEntry(id: string) {

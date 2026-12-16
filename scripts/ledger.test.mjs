@@ -52,3 +52,27 @@ test("cash flow and account balances convert old SYP while retaining estimates",
   assert.deepEqual(march.incoming, { amount: 150, estimated: true });
   assert.deepEqual(march.accounts.get("Cash"), { amount: 30, estimated: false });
 });
+
+test("recurring budgets survive backup without affecting balances", async () => {
+  const { monthlyTotals, schedules } = await import("../src/recurring.ts");
+  const plan = { kind: "recurring", description: "Service", amount: 10, currency: "USD", interval: "Monthly" };
+  const entries = [plan, { ...plan, amount: 35, interval: "Annual" },
+    { ...plan, currency: "SYP", interval: "30 days" }].map((entry, i) => ({ id: String(i), entry }));
+  const restored = decodeBackup(encodeBackup({ entries, archives: [] })).entries;
+  assert.deepEqual(restored, entries);
+  assert.deepEqual(summarize(restored).book, []);
+  assert.deepEqual(monthlyTotals(schedules(restored).map(row => row.entry)),
+    [{ currency: "USD", amount: 12.92 }, { currency: "SYP", amount: 10 }]);
+  assert.throws(() => decodeBackup(encodeBackup({ entries: [{ id: "bad", entry: { ...plan, amount: -1 } }], archives: [] })));
+});
+
+test("renewals retain month-end anchors and distinguish 30 days from monthly", async () => {
+  const { advance } = await import("../src/recurring.ts");
+  const plan = { interval: "Monthly", nextDue: "2026-01-31" };
+  const feb = advance(plan, "2026-01-28");
+  assert.equal(feb.lastPaid, "2026-01-28");
+  assert.equal(feb.nextDue, "2026-02-28");
+  assert.equal(advance(feb, "2026-03-01").nextDue, "2026-03-31");
+  assert.equal(advance({ interval: "30 days" }, "2026-01-31").nextDue, "2026-03-02");
+  assert.equal(advance({ interval: "Annual" }, "2024-02-29").nextDue, "2025-02-28");
+});

@@ -3,12 +3,13 @@ import { Keyboard, KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, Vie
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { today, transactionStamp } from "./format.ts";
-import { currency, entry, karat, transaction, type Entry, type EntryRecord } from "./ledger.ts";
+import { currency, entry, recurring, karat, transaction, type Entry, type EntryRecord } from "./ledger.ts";
 import { Button, Choices, color, Field, ui } from "./ui.tsx";
 
 export type EditRequest = {
   kind: Entry["kind"] | "settle";
   record?: EntryRecord;
+  paymentId?: string;
   draft?: Entry;
   scratch?: Partial<import("./ledger.ts").Transaction>;
   account?: string;
@@ -16,7 +17,7 @@ export type EditRequest = {
 };
 
 const titles: Record<EditRequest["kind"], string> = {
-  transaction: "Transaction", balance: "Cash count", pendingIncome: "Expected income",
+  recurring: "Recurring payment", transaction: "Transaction", balance: "Cash count", pendingIncome: "Expected income",
   settle: "Record payment", gold: "Gold lot", quote: "Gold quote", exchangeQuote: "Exchange quote",
 };
 
@@ -53,19 +54,23 @@ export function Editor({ records, request, saving, close, save, remove }: {
   const existing = record?.entry ?? request.draft;
   const scratch = request.scratch;
   const [description, setDescription] = useState(existing && "description" in existing ? existing.description : scratch?.description ?? "");
-  const [account, setAccount] = useState(existing && "account" in existing ? existing.account : scratch?.account ?? request.account ?? "");
-  const accounts = [...new Set(records.flatMap(({ entry }) => "account" in entry ? [entry.account] : []))].sort();
+  const [account, setAccount] = useState(existing && "account" in existing ? existing.account ?? "" : scratch?.account ?? request.account ?? "");
+  const accounts = [...new Set(records.flatMap(({ entry }) => "account" in entry && entry.account ? [entry.account] : []))].sort();
   const [custom, setCustom] = useState(!accounts.length || (!!account && !accounts.includes(account)));
   const [denomination, setDenomination] = useState(existing && "currency" in existing ? existing.currency : scratch ? scratch.currency : request.denomination ?? "USD");
   const [date, setDate] = useState(existing && "date" in existing ? existing.date : existing?.kind === "gold" ? existing.recordedOn : scratch?.date ?? today());
   const [amount, setAmount] = useState(existing && "amount" in existing ? String(existing.amount) : String(scratch?.amount ?? ""));
   const [category, setCategory] = useState(existing?.kind === "transaction" ? existing.category : scratch?.category ?? "Expense");
   const [basis, setBasis] = useState<"exact" | "approximate" | "posted">(existing?.kind === "transaction" ? existing.dateBasis ?? "exact" : "exact");
-  const [estimated, setEstimated] = useState(existing?.kind === "transaction" && existing.amountEstimated ? "Estimated" : "Exact");
+  const [estimated, setEstimated] = useState((existing?.kind === "transaction" || existing?.kind === "recurring") && existing.amountEstimated ? "Estimated" : "Exact");
   const [note, setNote] = useState(existing && "note" in existing ? existing.note ?? "" : "");
   const [details, setDetails] = useState(!!existing || !!scratch || !!note);
   const [time, setTime] = useState(existing?.kind === "transaction" ? existing.time ?? "" : scratch?.time ?? "");
   const [dateChanged, setDateChanged] = useState(!!scratch);
+  const plan = existing?.kind === "recurring" ? existing : undefined;
+  const [interval, setInterval] = useState(plan?.interval ?? "Monthly");
+  const [lastPaid, setLastPaid] = useState(plan?.lastPaid ?? "");
+  const [nextDue, setNextDue] = useState(plan?.nextDue ?? "");
   const [period, setPeriod] = useState(existing?.kind === "pendingIncome" ? existing.period : "");
   const [purity, setPurity] = useState(existing && "karat" in existing ? existing.karat : "21K");
   const [grams, setGrams] = useState(existing?.kind === "gold" ? String(existing.grams) : "");
@@ -103,6 +108,12 @@ export function Editor({ records, request, saving, close, save, remove }: {
           account, date, currency: denomination, amount: existing.amount, note: existing.note };
         break;
       case "balance": data = { kind, account, date, currency: denomination, amount: number(amount), note }; break;
+      case "recurring":
+        data = { kind, description, amount: number(amount), currency: denomination, interval, note,
+          account: account.trim() || undefined, amountEstimated: estimated === "Estimated" ? true : undefined,
+          lastPaid: lastPaid || undefined, nextDue: nextDue || undefined,
+          anchorDay: nextDue === plan?.nextDue && interval === plan.interval ? plan.anchorDay : undefined };
+        break;
       case "pendingIncome": data = { kind, period, description, currency: denomination, amount: number(amount), note }; break;
       case "gold": data = { kind, description, karat: purity, grams: number(grams), recordedOn: date,
         purchasedOn: purchased.trim() || null, costUsd: cost.trim() ? number(cost) : null, approximate: approximate === "Approximate", note }; break;
@@ -124,8 +135,8 @@ export function Editor({ records, request, saving, close, save, remove }: {
   }
 
   const hasAccount = kind === "transaction" || kind === "balance" || kind === "settle";
-  const hasDescription = kind === "transaction" || kind === "gold" || kind === "pendingIncome";
-  const hasAmount = kind === "transaction" || kind === "balance" || kind === "pendingIncome";
+  const hasDescription = kind === "transaction" || kind === "gold" || kind === "pendingIncome" || kind === "recurring";
+  const hasAmount = kind === "transaction" || kind === "balance" || kind === "pendingIncome" || kind === "recurring";
   return <Modal animationType="slide" onRequestClose={saving ? undefined : close}>
     <SafeAreaView style={{ flex: 1, backgroundColor: color.background }}>
       <KeyboardAvoidingView style={ui.fill} behavior="height">
@@ -133,6 +144,13 @@ export function Editor({ records, request, saving, close, save, remove }: {
           <View style={ui.between}><Text accessibilityRole="header" style={ui.title}>{titles[kind]}</Text>
             <Button label="Cancel" variant="secondary" disabled={saving} onPress={close} /></View>
           {hasDescription && <Field label="Description" value={description} onChangeText={setDescription} maxLength={180} />}
+          {kind === "recurring" && <>
+            <Choices label="Repeat every" values={recurring.shape.interval.options} value={interval} onChange={setInterval} />
+            <Field label="Account (optional)" value={account} onChangeText={setAccount} maxLength={180} />
+            <Field label="Last paid (optional)" value={lastPaid} onChangeText={setLastPaid} placeholder="YYYY-MM-DD" maxLength={10} />
+            <Field label="Next due (optional)" value={nextDue} onChangeText={setNextDue} placeholder="YYYY-MM-DD" maxLength={10} />
+            <Choices label="Amount certainty" values={["Exact", "Estimated"]} value={estimated} onChange={setEstimated} />
+          </>}
           {kind === "pendingIncome" && <Field label="Pay period" value={period} onChangeText={setPeriod} maxLength={180} />}
           {hasAccount && (custom ? <View style={{ gap: 5 }}>
             <Field label="Account name" value={account} onChangeText={setAccount} maxLength={180} />
@@ -143,10 +161,11 @@ export function Editor({ records, request, saving, close, save, remove }: {
           {hasAmount && <Choices label="Currency" values={currency.options} value={denomination} onChange={setDenomination}
             display={item => item === "SYP_OLD" ? "Old SYP" : item} />}
           {hasAmount && <Field label="Amount" keyboardType="numeric" value={amount} onChangeText={setAmount} />}
-          {kind !== "pendingIncome" && kind !== "transaction" && <Field label={kind === "gold" ? "Recorded date" : kind === "settle" ? "Date received" : "Date"}
+          {kind !== "recurring" && kind !== "pendingIncome" && kind !== "transaction" && <Field label={kind === "gold" ? "Recorded date" : kind === "settle" ? "Date received" : "Date"}
             placeholder="YYYY-MM-DD" value={date} onChangeText={setDate} maxLength={10} />}
           {kind === "transaction" && <>
-            <Selector label="Category" options={transaction.shape.category.options} value={category} choose={setCategory} />
+            {request.paymentId ? <Text style={ui.muted}>Saving posts this expense and advances the schedule one cycle.</Text> :
+            <Selector label="Category" options={transaction.shape.category.options} value={category} choose={setCategory} />}
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: details }} style={[ui.between, { minHeight: 44 }]}
               onPress={() => setDetails(!details)}>
               <Text style={[ui.label, { color: color.green }]}>{details ? "Fewer details" : "More details"}</Text>

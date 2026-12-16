@@ -15,7 +15,8 @@ import { money, today } from "./format.ts";
 import { Accounts, Gold } from "./holdings.tsx";
 import { summarize, type Archive, type Entry } from "./ledger.ts";
 import { Overview, Pending, TransactionItem } from "./overview.tsx";
-import { deleteEntry, mergeBackup, readLedger, saveEntry } from "./storage.ts";
+import { monthlyTotals, schedules } from "./recurring.ts";
+import { payRecurring, deleteEntry, mergeBackup, readLedger, saveEntry } from "./storage.ts";
 import { Button, Choices, color, Field, Section, ui } from "./ui.tsx";
 
 const tabs = [
@@ -24,6 +25,36 @@ const tabs = [
   { title: "More", icon: "ellipsis-horizontal" },
 ] as const satisfies readonly { title: string; icon: ComponentProps<typeof Ionicons>["name"] }[];
 type Tab = (typeof tabs)[number]["title"];
+function RecurringPayments({ records, edit }: { records: Backup["entries"]; edit: (request: EditRequest) => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const plans = schedules(records);
+  const totals = monthlyTotals(plans.map(row => row.entry));
+  return <Section title="Recurring payments">
+    {!!plans.length && <>
+      <Text style={ui.amount}>{totals.map(t => money(t.currency, t.amount)).join(" + ")} / month</Text>
+      <Text style={ui.muted}>Budget only. Annual costs are divided by 12. Each 30-day bill counts once.</Text>
+      <Button variant="secondary" label={expanded ? "Hide payments" : `View payments (${plans.length})`}
+        onPress={() => setExpanded(!expanded)} />
+    </>}
+    {expanded && plans.map(row => {
+      const plan = row.entry;
+      return <View style={ui.stack} key={row.id}>
+        <View style={ui.divider} />
+        <Text style={ui.label}>{plan.description}</Text>
+        <Text style={ui.body}>{plan.amountEstimated ? "~" : ""}{money(plan.currency, plan.amount)} | {plan.interval}</Text>
+        <Text style={ui.muted}>Next due {plan.nextDue ?? "unknown"} | Last paid {plan.lastPaid ?? "unknown"}</Text>
+        <View style={ui.wrap}>
+          <Button label="Record expense" onPress={() => edit({ kind: "transaction", paymentId: row.id,
+            draft: { kind: "transaction", category: "Expense", date: today(), description: plan.description,
+              currency: plan.currency, amount: -plan.amount, account: plan.account ?? "", amountEstimated: plan.amountEstimated } })} />
+          <Button label="Edit" variant="secondary" onPress={() => edit({ kind: "recurring", record: row })} />
+        </View>
+      </View>;
+    })}
+    <Button label="Add recurring payment" variant="secondary" onPress={() => edit({ kind: "recurring" })} />
+  </Section>;
+}
+
 const empty: Backup = { entries: [], archives: [] };
 
 function ArchiveSheet({ sheet }: { sheet: Archive }) {
@@ -124,7 +155,8 @@ function LedgerApp() {
 
   function persist(value: Entry, id?: string) {
     return run(async () => {
-      await saveEntry(value, id);
+      if (edit?.paymentId) await payRecurring(edit.paymentId, value);
+      else await saveEntry(value, id);
       setEdit(undefined);
       await load();
     });
@@ -212,6 +244,7 @@ function LedgerApp() {
         contentContainerStyle={styles.content} ListHeaderComponent={<View style={ui.stack}>
           <View style={ui.between}><Text style={ui.title}>Activity</Text>
             <Button label="Add expected income" variant="secondary" onPress={() => setEdit({ kind: "pendingIncome" })} /></View>
+          <RecurringPayments records={data.entries} edit={setEdit} />
           <Pending entries={data.entries} onEdit={setEdit} />
           <Field label="Search transactions" placeholder="Description, account, date or amount" value={query} onChangeText={setQuery} />
           {(accountNames.length > 0 || account) && <Choices label="Account filter"
