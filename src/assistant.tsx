@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ComponentRef } from "react";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ask, ChatError, model, type Message } from "./agent.ts";
+import { ask, ChatError, model, reviewMessage, type Message } from "./agent.ts";
 import { Editor } from "./editor.tsx";
 import { DeviceSettings } from "./device.tsx";
 import type { Entry, EntryRecord } from "./ledger.ts";
@@ -185,7 +185,10 @@ export function Assistant({ records, settings, save, back }: {
         <Pressable accessibilityRole="button" onPress={() => setReview(true)} style={chat.primary}>
           <Text style={chat.action}>Review draft</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => setDraft(undefined)} style={chat.secondary}>
+        <Pressable accessibilityRole="button" onPress={() => {
+          setDraft(undefined);
+          remember([...messages, reviewMessage("discarded")]);
+        }} style={chat.secondary}>
           <Text style={chat.question}>Discard</Text>
         </Pressable>
       </View>}
@@ -213,7 +216,7 @@ export function Assistant({ records, settings, save, back }: {
           await save(value);
           setReview(false);
           setDraft(undefined);
-          remember([...messages, { role: "assistant", content: "Entry saved on this phone." }]);
+          remember([...messages, reviewMessage("saved")]);
         } finally { setBusy(false); }
       }} />}
   </SafeAreaView>

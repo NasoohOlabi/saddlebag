@@ -33,7 +33,7 @@ Select an account from previous transactions and cash counts, or choose **+ New 
 
 Tap the floating chat button above the navigation bar on any main tab. Back returns to the same tab and scroll position. Open the gear in chat or **More → Settings** to enter, replace or remove your OpenAI API key. Saving it is local. The assistant connects directly to the OpenAI Responses API using GPT-5.4 mini when you send a message. API charges apply. The ledger works without a key or internet connection.
 
-The phone runs the tool loop. It can look up balances, monthly cash flow, transactions, gold, pending income and the latest saved exchange rate. It can draft one new entry at a time. Review it in the editor and tap **Save entry** to write it. Leaving the assistant discards unsaved drafts.
+The phone runs the tool loop. It can look up balances, monthly cash flow, transactions, gold, pending income and the latest saved exchange rate. It can draft one new entry at a time. Review it in the editor and tap **Save entry** to write it. Saving or explicitly discarding a draft adds a confirmation to recent chat so the assistant can acknowledge the outcome. The confirmation contains no entry details. Leaving the assistant discards unsaved drafts.
 
 The last 40 chat messages are kept in local SQLite. **Clear chat** removes that history. Each request sends up to 12 recent messages and any requested tool results to OpenAI with `store: false`. Transaction searches return up to 30 matches. Notes and archived sheets are excluded from lookups. Chat and keys are excluded from JSON exports.
 

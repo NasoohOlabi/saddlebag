@@ -154,6 +154,7 @@ function LedgerApp() {
   }
 
   function persist(value: Entry, id?: string) {
+    if (locked.current) return Promise.reject(new Error("Ledger is busy. Try again."));
     return run(async () => {
       if (edit?.paymentId) await payRecurring(edit.paymentId, value);
       else await saveEntry(value, id);
