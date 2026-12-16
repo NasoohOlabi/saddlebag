@@ -6,6 +6,7 @@ import { ActivityIndicator, Alert, Keyboard, Pressable, ScrollView, StatusBar, S
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ask, ChatError, model, type Message } from "./agent.ts";
 import { Editor } from "./editor.tsx";
+import { DeviceSettings } from "./device.tsx";
 import type { Entry, EntryRecord } from "./ledger.ts";
 import { Button, color, Field, Section, ui } from "./ui.tsx";
 
@@ -40,7 +41,8 @@ export function Settings() {
     finally { setBusy(false); }
   }
 
-  return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 14 }}>
+  return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 14, gap: 14 }}>
+    <DeviceSettings />
     <Section title="OpenAI">
       <Text style={ui.body}>{saved ? "Key saved on this phone" : "Connect your own API key"}</Text>
       <Text style={ui.muted}>The key is encrypted on this device and excluded from ledger backups. Use a dedicated, restricted key.</Text>

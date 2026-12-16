@@ -22,10 +22,31 @@ function fresh(): ScratchNote {
     [now.getHours(), now.getMinutes()].map(n => String(n).padStart(2, "0")).join(":") };
 }
 
-export function Scratch({ close, records, reload }: {
+async function copyImage(uri: string) {
+  const size = await Image.getSize(uri);
+  const context = ImageManipulator.manipulate(uri);
+  if (Math.max(size.width, size.height) > 2400) context.resize(size.width > size.height ? { width: 2400 } : { height: 2400 });
+  const image = await context.renderAsync();
+  const jpg = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.88 });
+  const photo = "scratch-" + randomUUID() + ".jpg";
+  new File(jpg.uri).move(new File(Paths.document, photo));
+  return photo;
+}
+
+export async function receiveScratch(type: string, value: string) {
+  const note = fresh();
+  if (type === "image" && value.startsWith("content://")) note.photo = await copyImage(value);
+  else if ((type === "text" || type === "url") && value.trim()) note.text = value;
+  else throw new Error("Unsupported share");
+  await writeScratch(note);
+  return note;
+}
+
+export function Scratch({ close, records, reload, initial }: {
+  initial?: ScratchNote;
   close: () => void; records: EntryRecord[]; reload: () => Promise<void>;
 }) {
-  const [note, setNote] = useState(fresh);
+  const [note, setNote] = useState(() => initial ?? fresh());
   const [items, setItems] = useState<Awaited<ReturnType<typeof scratchList>>>([]);
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState(false);
@@ -82,13 +103,7 @@ export function Scratch({ close, records, reload }: {
     if (pick.canceled) return;
     const source = new File(pick.assets[0].uri);
     try {
-      const size = await Image.getSize(source.uri);
-      const context = ImageManipulator.manipulate(source.uri);
-      if (Math.max(size.width, size.height) > 2400) context.resize(size.width > size.height ? { width: 2400 } : { height: 2400 });
-      const image = await context.renderAsync();
-      const jpg = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.88 });
-      const photo = "scratch-" + randomUUID() + ".jpg";
-      new File(jpg.uri).move(new File(Paths.document, photo));
+      const photo = await copyImage(source.uri);
       const next = { ...note, photo, transcript: undefined, draft: undefined };
       await writeScratch(next);
       setNote(next);

@@ -1,14 +1,16 @@
 import { getDocumentAsync } from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
-import { isAvailableAsync, shareAsync } from "expo-sharing";
+import { clearSharedPayloads, getSharedPayloads, isAvailableAsync, shareAsync, type SharePayload } from "expo-sharing";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
-import { ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from "react-native";
+import { useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Linking, Pressable, ScrollView, StatusBar, StyleSheet, Text, ToastAndroid, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { decodeBackup, encodeBackup, type Backup } from "./backup.ts";
 import { Editor, type EditRequest } from "./editor.tsx";
 import { Assistant, Settings } from "./assistant.tsx";
-import { Scratch } from "./scratch.tsx";
+import { receiveScratch, Scratch } from "./scratch.tsx";
+import { DeviceGate, Locked } from "./device.tsx";
+import type { ScratchNote } from "./storage.ts";
 import { money, today } from "./format.ts";
 import { Accounts, Gold } from "./holdings.tsx";
 import { summarize, type Archive, type Entry } from "./ledger.ts";
@@ -38,7 +40,10 @@ function ArchiveSheet({ sheet }: { sheet: Archive }) {
 function LedgerApp() {
   const [backup, setBackup] = useState<Backup>();
   const [tab, setTab] = useState<Tab>("Overview");
-  const [scratch, setScratch] = useState(false);
+  const [scratch, setScratch] = useState<boolean | ScratchNote>(false);
+  const gated = useContext(Locked);
+  const [pending, setPending] = useState<Array<SharePayload | "scratch" | "expense" | "chat">>([]);
+  const [receiving, setReceiving] = useState(false);
   const [page, setPage] = useState<"Assistant" | "Settings" | "Chat settings">();
   const [sheet, setSheet] = useState<Archive>();
   const [edit, setEdit] = useState<EditRequest>();
@@ -56,6 +61,49 @@ function LedgerApp() {
   }
 
   useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    function receive(url?: string | null) {
+      try {
+        const shared = getSharedPayloads();
+        if (shared.length) {
+          clearSharedPayloads();
+          setPending(queue => [...queue, ...shared]);
+        } else {
+          const action = url?.startsWith("saddlebag://") ? url.slice("saddlebag://".length) : "";
+          if (action === "scratch" || action === "expense" || action === "chat") {
+            setPending(queue => [...queue, action]);
+          }
+        }
+      } catch { Alert.alert("Unable to read shared content"); }
+    }
+    const sub = Linking.addEventListener("url", event => receive(event.url));
+    void Linking.getInitialURL().then(receive);
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    const action = pending[0];
+    if (!action || gated || !backup || busy || receiving) return;
+    if (edit || scratch || page) {
+      if ((scratch && action === "scratch") || (page === "Assistant" && action === "chat")) {
+        setPending(queue => queue.slice(1));
+      } else {
+        ToastAndroid.show("Close the current screen to open the pending shortcut or share.", ToastAndroid.LONG);
+      }
+      return;
+    }
+    setPending(queue => queue.slice(1));
+    Keyboard.dismiss();
+    if (action === "scratch") setScratch(true);
+    else if (action === "expense") setEdit({ kind: "transaction" });
+    else if (action === "chat") setPage("Assistant");
+    else {
+      setReceiving(true);
+      void receiveScratch(action.shareType, action.value).then(setScratch)
+        .catch(() => Alert.alert("Couldn’t import the share", "Try sharing a single image or plain text."))
+        .finally(() => setReceiving(false));
+    }
+  }, [pending, gated, backup, busy, edit, scratch, page, receiving]);
   useEffect(() => {
     const handler = BackHandler.addEventListener("hardwareBackPress", () => {
       if (page) { setPage(page === "Chat settings" ? "Assistant" : undefined); return true; }
@@ -219,7 +267,8 @@ function LedgerApp() {
   </View>
   {page === "Assistant" && <Assistant records={data.entries} back={() => setPage(undefined)}
     settings={() => setPage("Chat settings")} save={persist} />}
-  {scratch && <Scratch records={data.entries} close={() => setScratch(false)} reload={load} />}
+  {scratch && <Scratch initial={typeof scratch === "object" ? scratch : undefined}
+    records={data.entries} close={() => setScratch(false)} reload={load} />}
   {(page === "Settings" || page === "Chat settings") && <SafeAreaView style={[styles.screen, StyleSheet.absoluteFill]}>
     <View style={styles.header}>
       <Text accessibilityRole="header" style={[styles.pageTitle, ui.fill]}>Settings</Text>
@@ -232,7 +281,7 @@ function LedgerApp() {
 }
 
 export default function App() {
-  return <SafeAreaProvider><LedgerApp /></SafeAreaProvider>;
+  return <SafeAreaProvider><DeviceGate><LedgerApp /></DeviceGate></SafeAreaProvider>;
 }
 
 const styles = StyleSheet.create({

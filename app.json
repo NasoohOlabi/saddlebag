@@ -19,7 +19,8 @@
     },
     "plugins": [
       "expo-sqlite",
-      "expo-sharing",
+      ["expo-sharing", { "android": { "enabled": true, "singleShareMimeTypes": ["text/plain", "image/*"] } }],
+      "./scripts/with-capture.cjs",
       "./scripts/with-windows-cmake.cjs"
     ]
   }
