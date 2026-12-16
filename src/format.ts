@@ -4,7 +4,9 @@ export const money = (currency: string, value: number) => currency === "USD"
   ? (value < 0 ? "−" : "") + "$" + intl.format(Math.abs(value))
   : intl.format(value) + (currency === "SYP_OLD" ? " old SYP" : " SYP");
 
-export const escape = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, character => {
-  const entities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-  return entities[character] ?? character;
-});
+export function today() {
+  const date = new Date();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}

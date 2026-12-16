@@ -1,0 +1,136 @@
+import { useState } from "react";
+import { KeyboardAvoidingView, Modal, ScrollView, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { today } from "./format.ts";
+import { currency, entry, karat, transaction, type Entry, type EntryRecord } from "./ledger.ts";
+import { Button, Choices, color, Field, ui } from "./ui.tsx";
+
+export type EditRequest = {
+  kind: Entry["kind"] | "settle";
+  record?: EntryRecord;
+  account?: string;
+  denomination?: (typeof currency.options)[number];
+};
+
+const titles: Record<EditRequest["kind"], string> = {
+  transaction: "Transaction", balance: "Cash count", pendingIncome: "Expected income",
+  settle: "Record payment", gold: "Gold lot", quote: "Gold quote", exchangeQuote: "Exchange quote",
+};
+
+const number = (text: string) => text.trim() ? Number(text.trim().replace(",", ".")) : NaN;
+
+export function Editor({ request, saving, close, save, remove }: {
+  request: EditRequest; saving: boolean; close: () => void; save: (value: Entry, id?: string) => Promise<void>;
+  remove: (id: string) => void;
+}) {
+  const { kind, record } = request;
+  const existing = record?.entry;
+  const [description, setDescription] = useState(existing && "description" in existing ? existing.description : "");
+  const [account, setAccount] = useState(existing && "account" in existing ? existing.account : request.account ?? "");
+  const [denomination, setDenomination] = useState(existing && "currency" in existing ? existing.currency : request.denomination ?? "USD");
+  const [date, setDate] = useState(existing && "date" in existing ? existing.date : existing?.kind === "gold" ? existing.recordedOn : today());
+  const [amount, setAmount] = useState(existing && "amount" in existing ? String(existing.amount) : "");
+  const [category, setCategory] = useState(existing?.kind === "transaction" ? existing.category : "Expense");
+  const [basis, setBasis] = useState<"exact" | "approximate" | "posted">(existing?.kind === "transaction" ? existing.dateBasis ?? "exact" : "exact");
+  const [estimated, setEstimated] = useState(existing?.kind === "transaction" && existing.amountEstimated ? "Estimated" : "Exact");
+  const [note, setNote] = useState(existing && "note" in existing ? existing.note ?? "" : "");
+  const [period, setPeriod] = useState(existing?.kind === "pendingIncome" ? existing.period : "");
+  const [purity, setPurity] = useState(existing && "karat" in existing ? existing.karat : "21K");
+  const [grams, setGrams] = useState(existing?.kind === "gold" ? String(existing.grams) : "");
+  const [purchased, setPurchased] = useState(existing?.kind === "gold" ? existing.purchasedOn ?? "" : "");
+  const [cost, setCost] = useState(existing?.kind === "gold" && existing.costUsd !== null ? String(existing.costUsd) : "");
+  const [approximate, setApproximate] = useState(existing?.kind === "gold" && existing.approximate ? "Approximate" : "Exact");
+  const [perGram, setPerGram] = useState(existing?.kind === "quote" ? String(existing.usdPerGram) : "");
+  const [source, setSource] = useState(existing?.kind === "quote" ? existing.source ?? "" : "");
+  const [buy, setBuy] = useState(existing?.kind === "exchangeQuote" ? String(existing.buy) : "");
+  const [sell, setSell] = useState(existing?.kind === "exchangeQuote" ? String(existing.sell) : "");
+  const [error, setError] = useState("");
+
+  async function submit() {
+    let data: unknown;
+    switch (kind) {
+      case "transaction": {
+        const entered = number(amount);
+        let signed = entered;
+        if (existing?.kind !== "transaction" || entered !== existing.amount || category !== existing.category) {
+          if (category === "Expense") signed = -Math.abs(entered);
+          if (category === "Income") signed = Math.abs(entered);
+        }
+        data = { kind, description, account, date: date || (basis === "posted" ? today() : ""), currency: denomination, category, note,
+          amount: signed,
+          dateBasis: basis === "exact" ? undefined : basis, amountEstimated: estimated === "Estimated" ? true : undefined };
+        break;
+      }
+      case "settle":
+        if (existing?.kind !== "pendingIncome") return;
+        data = { kind: "transaction", category: "Income", description: existing.description,
+          account, date, currency: denomination, amount: existing.amount, note: existing.note };
+        break;
+      case "balance": data = { kind, account, date, currency: denomination, amount: number(amount), note }; break;
+      case "pendingIncome": data = { kind, period, description, currency: denomination, amount: number(amount), note }; break;
+      case "gold": data = { kind, description, karat: purity, grams: number(grams), recordedOn: date,
+        purchasedOn: purchased.trim() || null, costUsd: cost.trim() ? number(cost) : null, approximate: approximate === "Approximate", note }; break;
+      case "quote": data = { kind, date, karat: purity, usdPerGram: number(perGram), source: source.trim() || undefined, note }; break;
+      case "exchangeQuote": data = { kind, date, buy: number(buy), sell: number(sell) }; break;
+    }
+    const parsed = entry.safeParse(data);
+    if (!parsed.success) {
+      const field = String(parsed.error.issues[0]?.path[0] ?? "entry");
+      const label = { amount: "amount", date: "date (YYYY-MM-DD)", recordedOn: "recorded date (YYYY-MM-DD)",
+        purchasedOn: "purchase date (YYYY-MM-DD)", costUsd: "cost in USD", usdPerGram: "USD per gram",
+        buy: "rate when selling USD", sell: "rate when buying USD" } as Record<string, string>;
+      setError(`Check the ${label[field] ?? field}.`);
+      return;
+    }
+    setError("");
+    try { await save(parsed.data, record?.id); }
+    catch { setError("The entry couldn’t be saved. Try again."); }
+  }
+
+  const hasAccount = kind === "transaction" || kind === "balance" || kind === "settle";
+  const hasDescription = kind === "transaction" || kind === "gold" || kind === "pendingIncome";
+  const hasAmount = kind === "transaction" || kind === "balance" || kind === "pendingIncome";
+  return <Modal animationType="slide" onRequestClose={saving ? undefined : close}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: color.background }}>
+      <KeyboardAvoidingView style={ui.fill} behavior="height">
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 16 }}>
+          <View style={ui.between}><Text accessibilityRole="header" style={ui.title}>{titles[kind]}</Text>
+            <Button label="Cancel" variant="secondary" disabled={saving} onPress={close} /></View>
+          {hasDescription && <Field label="Description" value={description} onChangeText={setDescription} maxLength={180} />}
+          {kind === "pendingIncome" && <Field label="Pay period" value={period} onChangeText={setPeriod} maxLength={180} />}
+          {hasAccount && <Field label="Account" value={account} onChangeText={setAccount} maxLength={180} />}
+          {hasAmount && <Choices label="Currency" values={currency.options} value={denomination} onChange={setDenomination}
+            display={item => item === "SYP_OLD" ? "Old SYP" : item} />}
+          {hasAmount && <Field label="Amount" keyboardType="numeric" value={amount} onChangeText={setAmount} />}
+          {kind !== "pendingIncome" && <Field label={kind === "gold" ? "Recorded date" : kind === "settle" ? "Date received" : basis === "posted" ? "Posting date" : "Date"}
+            placeholder="YYYY-MM-DD" value={date} onChangeText={setDate} maxLength={10} />}
+          {kind === "transaction" && <>
+            <Choices label="Category" values={transaction.shape.category.options} value={category} onChange={setCategory} />
+            <Choices label="Date certainty" values={["exact", "approximate", "posted"] as const} value={basis} onChange={setBasis}
+              display={item => ({ exact: "Exact", approximate: "Approximate", posted: "Posting date" })[item]} />
+            <Choices label="Amount certainty" values={["Exact", "Estimated"]} value={estimated} onChange={setEstimated} />
+          </>}
+          {(kind === "gold" || kind === "quote") && <Choices label="Karat" values={karat.options} value={purity} onChange={setPurity} />}
+          {kind === "gold" && <>
+            <Field label="Weight in grams" keyboardType="decimal-pad" value={grams} onChangeText={setGrams} />
+            <Choices label="Cost certainty" values={["Exact", "Approximate"]} value={approximate} onChange={setApproximate} />
+            <Field label="Purchase date (optional)" placeholder="YYYY-MM-DD" value={purchased} onChangeText={setPurchased} maxLength={10} />
+            <Field label="Cost in USD (optional)" keyboardType="decimal-pad" value={cost} onChangeText={setCost} />
+          </>}
+          {kind === "quote" && <>
+            <Field label="USD per gram" keyboardType="decimal-pad" value={perGram} onChangeText={setPerGram} />
+            <Field label="Source URL (optional)" keyboardType="url" value={source} onChangeText={setSource} maxLength={400} />
+          </>}
+          {kind === "exchangeQuote" && <>
+            <Field label="SYP when you sell 1 USD" keyboardType="decimal-pad" value={buy} onChangeText={setBuy} />
+            <Field label="SYP when you buy 1 USD" keyboardType="decimal-pad" value={sell} onChangeText={setSell} />
+          </>}
+          {kind !== "exchangeQuote" && kind !== "settle" && <Field label="Note (optional)" value={note} onChangeText={setNote} multiline maxLength={2000} />}
+          {error ? <Text accessibilityLiveRegion="polite" style={ui.error}>{error}</Text> : null}
+          <Button label={saving ? "Saving…" : kind === "settle" ? "Record payment" : "Save entry"} disabled={saving} onPress={() => void submit()} />
+          {record && kind !== "settle" && <Button label="Delete entry" variant="danger" disabled={saving} onPress={() => remove(record.id)} />}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  </Modal>;
+}

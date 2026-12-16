@@ -6,7 +6,10 @@ export const currency = z.enum(["USD", "SYP", "SYP_OLD"]);
 const amount = z.number().finite().max(1e12).min(-1e12);
 const positive = amount.positive();
 const date = z.iso.date();
-const karat = z.enum(["21K", "24K", "22K", "18K"]);
+export const karat = z.enum(["21K", "24K", "22K", "18K"]);
+export const exchangeQuote = z.object({
+  kind: z.literal("exchangeQuote"), date, buy: positive, sell: positive,
+});
 
 export const transaction = z.object({
   kind: z.literal("transaction"),
@@ -33,6 +36,7 @@ export const entry = z.discriminatedUnion("kind", [
     costUsd: positive.nullable(), approximate: z.boolean().default(false), note,
   }),
   goldQuote,
+  exchangeQuote,
   z.object({ kind: z.literal("pendingIncome"), period: label, description: label, amount: positive, currency, note }),
 ]);
 export const archive = z.object({

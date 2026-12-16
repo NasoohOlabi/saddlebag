@@ -1,0 +1,215 @@
+import { getDocumentAsync } from "expo-document-picker";
+import { File, Paths } from "expo-file-system";
+import { isAvailableAsync, shareAsync } from "expo-sharing";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { ActivityIndicator, Alert, BackHandler, FlatList, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { decodeBackup, encodeBackup, type Backup } from "./backup.ts";
+import { Editor, type EditRequest } from "./editor.tsx";
+import { money, today } from "./format.ts";
+import { Accounts, Gold } from "./holdings.tsx";
+import { summarize, type Archive, type Entry } from "./ledger.ts";
+import { Overview, Pending, TransactionItem } from "./overview.tsx";
+import { deleteEntry, mergeBackup, readLedger, saveEntry } from "./storage.ts";
+import { Button, Choices, color, Field, Section, ui } from "./ui.tsx";
+
+const tabs = [
+  { title: "Overview", icon: "grid-outline" }, { title: "Transactions", icon: "swap-vertical-outline" },
+  { title: "Accounts", icon: "wallet-outline" }, { title: "Gold", icon: "diamond-outline" },
+  { title: "More", icon: "ellipsis-horizontal" },
+] as const satisfies readonly { title: string; icon: ComponentProps<typeof Ionicons>["name"] }[];
+type Tab = (typeof tabs)[number]["title"];
+const empty: Backup = { entries: [], archives: [] };
+
+function ArchiveSheet({ sheet }: { sheet: Archive }) {
+  const columns = Math.max(1, ...sheet.rows.map(row => row.length));
+  return <ScrollView horizontal contentContainerStyle={{ minWidth: "100%" }}>
+    <FlatList style={{ width: columns * 132 }} data={sheet.rows} keyboardShouldPersistTaps="handled"
+      keyExtractor={(_, index) => String(index)} ListEmptyComponent={<Text style={styles.empty}>This sheet is empty.</Text>}
+      renderItem={({ item, index }) => <View style={[styles.sheetRow, index % 2 === 0 && { backgroundColor: color.paper }]}>
+        {Array.from({ length: columns }, (_, column) => <Text key={column} selectable style={styles.cell}>{String(item[column] ?? "")}</Text>)}
+      </View>} />
+  </ScrollView>;
+}
+
+function LedgerApp() {
+  const [backup, setBackup] = useState<Backup>();
+  const [tab, setTab] = useState<Tab>("Overview");
+  const [sheet, setSheet] = useState<Archive>();
+  const [edit, setEdit] = useState<EditRequest>();
+  const [query, setQuery] = useState("");
+  const [account, setAccount] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const locked = useRef(false);
+  const data = backup ?? empty;
+
+  async function load() {
+    setLoadError(false);
+    try { setBackup(await readLedger()); }
+    catch { setLoadError(true); }
+  }
+
+  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    const handler = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (sheet) { setSheet(undefined); return true; }
+      if (tab !== "Overview") { setTab("Overview"); return true; }
+      return false;
+    });
+    return () => handler.remove();
+  }, [sheet, tab]);
+
+  async function run(action: () => Promise<void>) {
+    if (locked.current) return;
+    locked.current = true;
+    setBusy(true);
+    try { await action(); }
+    finally { locked.current = false; setBusy(false); }
+  }
+
+  function persist(value: Entry, id?: string) {
+    return run(async () => {
+      await saveEntry(value, id);
+      setEdit(undefined);
+      await load();
+    });
+  }
+
+  function remove(id: string) {
+    Alert.alert("Delete this entry?", "Its effect will be removed from your ledger.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: () => void run(async () => {
+        try { await deleteEntry(id); setEdit(undefined); await load(); }
+        catch { Alert.alert("Couldn’t delete the entry", "Try again."); }
+      }) },
+    ]);
+  }
+
+  function importFile() {
+    void run(async () => {
+      try {
+        const result = await getDocumentAsync({ copyToCacheDirectory: true });
+        if (result.canceled) return;
+        const file = new File(result.assets[0].uri);
+        let incoming: Backup;
+        try { incoming = decodeBackup(await file.text()); }
+        finally { if (file.exists) file.delete(); }
+        const { added, imported } = await mergeBackup(incoming);
+        await load();
+        Alert.alert("Import complete", `Added ${added} ledger entries and ${imported} sheets.`);
+      } catch {
+        Alert.alert("Couldn’t import the file", "Choose a Saddlebag JSON backup or ledger import and try again.");
+      }
+    });
+  }
+
+  function exportFile() {
+    if (!backup) return;
+    void run(async () => {
+      try {
+        if (!await isAvailableAsync()) throw new Error("Sharing is unavailable");
+        const file = new File(Paths.cache, `saddlebag-${today()}.json`);
+        file.create({ overwrite: true });
+        file.write(encodeBackup(backup));
+        await shareAsync(file.uri, { mimeType: "application/json", dialogTitle: "Export Saddlebag backup" });
+      } catch {
+        Alert.alert("Couldn’t share the backup", "Try again from the More tab.");
+      }
+    });
+  }
+
+  const summary = useMemo(() => summarize(data.entries), [data]);
+  const transactions = useMemo(() => data.entries.flatMap(({ id, entry }) => entry.kind === "transaction" ? [{ id, entry }] : [])
+    .sort((a, b) => b.entry.date.localeCompare(a.entry.date)), [data]);
+  const accountNames = useMemo(() => [...new Set(transactions.map(row => row.entry.account))].sort(), [transactions]);
+  const search = query.trim().toLowerCase();
+  const visible = transactions.filter(({ entry }) => (!account || entry.account === account) &&
+    [entry.description, entry.account, entry.date, entry.note, entry.category, entry.amount, money(entry.currency, entry.amount)]
+      .join(" ").toLowerCase().includes(search));
+  const primary = tab === "Gold" ? { label: "Add gold", kind: "gold" as const } :
+    tab === "Accounts" ? { label: "Count cash", kind: "balance" as const } : { label: "Add transaction", kind: "transaction" as const };
+
+  function viewTransactions(name = "") {
+    setAccount(name);
+    setQuery("");
+    setTab("Transactions");
+  }
+
+  return <SafeAreaView style={styles.screen}>
+    <StatusBar barStyle="dark-content" />
+    <View style={styles.header}>
+      <View style={ui.fill}>
+        <Text style={styles.brand}>Saddlebag</Text>
+        <Text accessibilityRole="header" style={styles.pageTitle}>{sheet?.tab ?? tab}</Text>
+      </View>
+      {sheet ? <Button label="Back to sheets" variant="secondary" onPress={() => setSheet(undefined)} /> :
+        backup && tab !== "More" && <Button label={primary.label} onPress={() => setEdit({ kind: primary.kind, account: tab === "Transactions" ? account : undefined })} />}
+    </View>
+    {loadError ? <View style={styles.content}><Text style={ui.error}>Couldn’t open the local ledger.</Text>
+      <Button label="Retry" variant="secondary" onPress={() => void load()} /></View> : !backup ?
+      <ActivityIndicator accessibilityLabel="Opening ledger" style={ui.fill} color={color.green} /> : sheet ? <ArchiveSheet sheet={sheet} /> :
+      tab === "Transactions" ? <FlatList data={visible} keyExtractor={row => row.id} keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.content} ListHeaderComponent={<View style={ui.stack}>
+          <View style={ui.between}><Text style={ui.title}>Activity</Text>
+            <Button label="Add expected income" variant="secondary" onPress={() => setEdit({ kind: "pendingIncome" })} /></View>
+          <Pending entries={data.entries} onEdit={setEdit} />
+          <Field label="Search transactions" placeholder="Description, account, date or amount" value={query} onChangeText={setQuery} />
+          {(accountNames.length > 0 || account) && <Choices label="Account filter"
+            values={["", ...new Set([...(account ? [account] : []), ...accountNames])]} value={account}
+            onChange={setAccount} display={name => name || "All accounts"} />}
+        </View>}
+        ListEmptyComponent={<Text style={ui.muted}>{transactions.length ? "No matching transactions." : "No transactions yet."}</Text>}
+        renderItem={({ item }) => <TransactionItem row={item} onPress={() => setEdit({ kind: "transaction", record: item })} />} /> :
+      <ScrollView key={tab} style={ui.fill} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {tab === "Overview" && <Overview entries={data.entries} summary={summary} rows={transactions} onEdit={setEdit}
+          viewTransactions={() => viewTransactions()} viewAccounts={() => setTab("Accounts")} />}
+        {tab === "Accounts" && <Accounts summary={summary} entries={data.entries} onEdit={setEdit} viewAccount={viewTransactions} />}
+        {tab === "Gold" && <Gold summary={summary} entries={data.entries} onEdit={setEdit} />}
+        {tab === "More" && <>
+          <Section title="Ledger data">
+            <Text style={ui.muted}>Your ledger is stored on this device. Export a JSON backup to move it to another phone.</Text>
+            <View style={ui.wrap}><Button label="Import JSON" onPress={importFile} disabled={busy} />
+              <Button label="Export JSON" variant="secondary" onPress={exportFile} disabled={busy} /></View>
+          </Section>
+          <Section title="Imported sheets">
+            {!data.archives.length && <Text style={ui.muted}>Sheets from your backup appear here after import.</Text>}
+            {data.archives.map(item => <Pressable key={JSON.stringify([item.workbook, item.tab])} accessibilityRole="button"
+              onPress={() => setSheet(item)} style={[ui.between, styles.archiveButton]}>
+              <View style={ui.fill}><Text style={ui.label}>{item.tab}</Text><Text style={ui.muted}>{item.workbook} · {item.rows.length} rows</Text></View>
+              <Ionicons name="chevron-forward" size={19} color={color.green} />
+            </Pressable>)}
+          </Section>
+        </>}
+      </ScrollView>}
+    <View accessibilityRole="tablist" style={styles.tabs}>{tabs.map(({ title, icon }) => <Pressable key={title}
+      accessibilityRole="tab" accessibilityState={{ selected: title === tab }}
+      onPress={() => { setTab(title); setSheet(undefined); }} style={styles.tab}>
+      <View style={[styles.tabIcon, tab === title && styles.activeTab]}><Ionicons name={icon} size={21} color={tab === title ? color.dark : color.muted} /></View>
+      <Text style={[styles.tabText, tab === title && { color: color.dark, fontWeight: "700" }]}>{title}</Text>
+    </Pressable>)}</View>
+    {edit && <Editor request={edit} saving={busy} close={() => setEdit(undefined)} save={persist} remove={remove} />}
+  </SafeAreaView>;
+}
+
+export default function App() {
+  return <SafeAreaProvider><LedgerApp /></SafeAreaProvider>;
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: color.background },
+  header: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 11, paddingHorizontal: 15 },
+  brand: { color: color.green, fontWeight: "700", fontSize: 13, marginBottom: 2 },
+  pageTitle: { color: color.ink, fontSize: 27, lineHeight: 34, fontWeight: "700", letterSpacing: -0.65 },
+  content: { paddingHorizontal: 14, paddingBottom: 20, paddingTop: 4, gap: 12 },
+  tabs: { flexDirection: "row", paddingVertical: 5, borderTopWidth: 1, borderTopColor: color.line, backgroundColor: color.paper },
+  tab: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", gap: 2 },
+  tabIcon: { paddingHorizontal: 11, paddingVertical: 3, borderRadius: 12 },
+  activeTab: { backgroundColor: color.mint },
+  tabText: { color: color.muted, fontSize: 11, textAlign: "center" },
+  archiveButton: { minHeight: 48 },
+  sheetRow: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: color.line },
+  cell: { width: 132, borderRightWidth: 1, borderRightColor: color.line, padding: 8, color: color.ink },
+  empty: { padding: 14, color: color.muted },
+});
