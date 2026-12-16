@@ -19,7 +19,8 @@
     },
     "plugins": [
       "expo-sqlite",
-      "expo-sharing"
+      "expo-sharing",
+      "./scripts/with-windows-cmake.cjs"
     ]
   }
 }
