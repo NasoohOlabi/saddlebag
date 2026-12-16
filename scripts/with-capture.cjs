@@ -10,15 +10,14 @@ module.exports = config => {
     function component(tag, name, attrs, action, extra = {}) {
       app[tag] = (app[tag] || []).filter(c => c.$["android:name"] !== name);
       app[tag].push({ $: { "android:name": name, ...attrs },
-        "intent-filter": [{ action: [{ $: { "android:name": action } }], ...(extra.filter || {}) }],
+        "intent-filter": [{ action: [{ $: { "android:name": action } }] }],
         "meta-data": extra.meta || [] });
     }
     const meta = (name, resource) => ({ $: { "android:name": name, "android:resource": resource } });
     main["meta-data"] = (main["meta-data"] || []).filter(m => m.$["android:name"] !== "android.app.shortcuts");
     main["meta-data"].push(meta("android.app.shortcuts", "@xml/ledger_shortcuts"));
-    component("activity", ".ScratchLauncher", { "android:exported": "true", "android:label": "Scratch",
-      "android:noHistory": "true", "android:theme": "@android:style/Theme.NoDisplay" }, "android.intent.action.MAIN",
-      { filter: { category: [{ $: { "android:name": "android.intent.category.LAUNCHER" } }] } });
+    // Remove the old launcher even when prebuild reuses an existing manifest.
+    app.activity = app.activity.filter(a => a.$["android:name"] !== ".ScratchLauncher");
     component("service", ".ScratchTile", { "android:exported": "true", "android:label": "Scratch",
       "android:icon": "@drawable/ic_scratch", "android:permission": "android.permission.BIND_QUICK_SETTINGS_TILE" },
       "android.service.quicksettings.action.QS_TILE");

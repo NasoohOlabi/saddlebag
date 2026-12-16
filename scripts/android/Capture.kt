@@ -1,6 +1,5 @@
 package com.nasooholabi.saddlebag
 
-import android.app.Activity
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -8,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import android.service.quicksettings.TileService
 import android.widget.RemoteViews
 
@@ -19,15 +17,6 @@ private fun Context.openLedger(action: String) =
 private fun Context.launcher(action: String) = PendingIntent.getActivity(
   this, 0, openLedger(action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 )
-
-// A separate launcher target lets Samsung Air Command open the pad directly.
-class ScratchLauncher : Activity() {
-  override fun onCreate(state: Bundle?) {
-    super.onCreate(state)
-    startActivity(openLedger("scratch"))
-    finish()
-  }
-}
 
 class ScratchTile : TileService() {
   @Suppress("DEPRECATION")

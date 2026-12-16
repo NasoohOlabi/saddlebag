@@ -7,7 +7,7 @@ Saddlebag is a personal Android ledger built with Expo and React Native. SQLite 
 - **Share to Scratch** from Gallery or another app. Share one image or plain text to Saddlebag. Scratch saves a private copy without calling AI. Finish an open editor or chat first if a share is waiting.
 - **Long-press Saddlebag** for Scratch, Expense or Assistant. Shortcuts open the screen without posting anything.
 - **Quick Settings** — edit the Android panel and add the Scratch tile.
-- **S Pen** — add the separate Scratch launcher in Samsung Air Command’s shortcuts. Availability depends on One UI. You can also launch Scratch from the apps list.
+- **S Pen** — long-press the single Saddlebag app icon and choose Scratch, or tap Scratch inside the app. The separate Scratch launcher for Air Command has been removed.
 - **Widget** — long-press the home screen and find Saddlebag in Widgets. The three actions show no balances.
 - **Recents** — Android 13 and later hide the app preview automatically.
 - **App lock** — enable in More → Settings to require strong biometrics or the device credential after leaving Saddlebag. This is a screen lock. It does not encrypt the ledger. Keep a device credential enrolled.
