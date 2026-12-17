@@ -1,3 +1,4 @@
+import { rateOcr, type OcrState, type Scan } from "./scratch-ai.ts";
 import { randomUUID } from "expo-crypto";
 import { openDatabaseAsync, type SQLiteDatabase } from "expo-sqlite";
 import type { Backup } from "./backup.ts";
@@ -12,6 +13,7 @@ function open() {
     try {
       await db.execAsync(`
         PRAGMA journal_mode = WAL;
+        CREATE TABLE IF NOT EXISTS ocr_state (kind TEXT PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS scratch (id TEXT PRIMARY KEY, data TEXT NOT NULL, posted INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS entries (id TEXT NOT NULL PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS archives (
@@ -70,7 +72,7 @@ export async function deleteEntry(id: string) {
 
 export type ScratchNote = {
   id: string; created: string; text: string; strokes: string[]; photo?: string;
-  transcript?: string; draft?: Partial<import("./ledger.ts").Transaction>;
+  scan?: Scan; transcript?: string; draft?: Partial<import("./ledger.ts").Transaction>;
 };
 
 export async function scratchList() {
@@ -90,6 +92,25 @@ export async function readScratch(id: string): Promise<ScratchNote> {
 export async function writeScratch(note: ScratchNote) {
   await (await open()).runAsync("INSERT INTO scratch(id,data) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
     note.id, JSON.stringify(note));
+}
+
+export async function ocrState(kind: Scan["kind"], db?: SQLiteDatabase): Promise<OcrState> {
+  const row = await (db ?? await open()).getFirstAsync<{ data: string }>("SELECT data FROM ocr_state WHERE kind=?", kind);
+  return row ? JSON.parse(row.data) : { recent: [], generation: 0 };
+}
+
+export async function rateScratch(note: ScratchNote, good: boolean) {
+  const scan = note.scan!;
+  const next = { ...note, scan: { ...scan, rating: good } };
+  await (await open()).withExclusiveTransactionAsync(async tx => {
+    const state = await ocrState(scan.kind, tx);
+    const update = await tx.runAsync("UPDATE scratch SET data=? WHERE id=? AND json_extract(data,'$.scan.rating') IS NULL",
+      JSON.stringify(next), note.id);
+    if (!update.changes) throw new Error("Already rated");
+    await tx.runAsync("INSERT OR REPLACE INTO ocr_state(kind,data) VALUES (?,?)",
+      scan.kind, JSON.stringify(rateOcr(state, scan, good)));
+  });
+  return next;
 }
 
 export async function removeScratch(id: string) {
