@@ -1,9 +1,9 @@
 import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Alert, AppState, Modal, Text, View } from "react-native";
+import { Alert, AppState, Modal, Switch, Text, View } from "react-native";
 import * as Auth from "expo-local-authentication";
 import * as Notifications from "expo-notifications";
 import Storage from "expo-sqlite/kv-store";
-import { appName, Button, color, Section, ui } from "./ui.tsx";
+import { appName, Button, color, ui } from "./ui.tsx";
 
 const lockKey = "device.lock";
 export const Locked = createContext(false);
@@ -98,11 +98,23 @@ export function DeviceSettings() {
     finally { setBusy(false); }
   }
 
-  return <Section title="On this phone">
-    <Text style={ui.body}>Require a fingerprint or screen lock when returning to Saddlebag.</Text>
-    <Button label={lock ? "Disable app lock" : "Enable app lock"} disabled={busy} variant="secondary" onPress={() => void toggleLock()} />
-    <Text style={ui.body}>Get a private daily review reminder around 8 PM local time.</Text>
-    <Button label={scheduled ? "Turn off reminder" : "Enable reminder"} disabled={busy || scheduled === undefined}
-      variant="secondary" onPress={() => void toggleReminder()} />
-  </Section>;
+  return <View style={ui.section}>
+    <View style={ui.row}>
+      <View style={ui.fill}>
+        <Text style={ui.label}>App lock</Text>
+        <Text style={ui.muted}>Use fingerprint or screen lock on return</Text>
+      </View>
+      <Switch accessibilityLabel="App lock" value={lock} disabled={busy} trackColor={{ true: color.green }}
+        onValueChange={() => void toggleLock()} />
+    </View>
+    <View style={ui.divider} />
+    <View style={ui.row}>
+      <View style={ui.fill}>
+        <Text style={ui.label}>Daily review</Text>
+        <Text style={ui.muted}>Remind me around 8 PM local time</Text>
+      </View>
+      <Switch accessibilityLabel="Daily review" value={!!scheduled} disabled={busy || scheduled === undefined}
+        trackColor={{ true: color.green }} onValueChange={() => void toggleReminder()} />
+    </View>
+  </View>;
 }

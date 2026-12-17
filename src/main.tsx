@@ -305,9 +305,12 @@ function LedgerApp() {
     records={data.entries} close={() => setScratch(false)} reload={load} />}
   {(page === "Settings" || page === "Chat settings") && <SafeAreaView style={[styles.screen, StyleSheet.absoluteFill]}>
     <View style={styles.header}>
-      <Text accessibilityRole="header" style={[styles.pageTitle, ui.fill]}>Settings</Text>
-      <Button label={page === "Chat settings" ? "Back to chat" : "Back to More"} variant="secondary"
-        onPress={() => setPage(page === "Chat settings" ? "Assistant" : undefined)} />
+      <Pressable accessibilityRole="button" accessibilityLabel={page === "Chat settings" ? "Back to chat" : "Back to More"}
+        style={{ width: 44, height: 44, justifyContent: "center", alignItems: "center" }}
+        onPress={() => setPage(page === "Chat settings" ? "Assistant" : undefined)}>
+        <Ionicons name="arrow-back" size={25} color={color.ink} />
+      </Pressable>
+      <Text accessibilityRole="header" style={ui.title}>Settings</Text>
     </View>
     <Settings />
   </SafeAreaView>}

@@ -9,13 +9,21 @@ import { defaultOcrModel, ocrModelKey } from "./scratch-ai.ts";
 import { Editor } from "./editor.tsx";
 import { DeviceSettings } from "./device.tsx";
 import type { Entry, EntryRecord } from "./ledger.ts";
-import { Button, color, Field, Section, ui } from "./ui.tsx";
+import { Button, color, Field, ui } from "./ui.tsx";
 
 export const secret = "saddlebag.openai";
 const history = "assistant.history";
 const privacy = "When you send a message, OpenAI receives recent chat and requested ledger details. API charges apply.";
 
+const presets = [
+  [defaultOcrModel, "GPT-5.4 mini"],
+  ["gpt-5.4", "GPT-5.4"],
+  ["gpt-4.1", "GPT-4.1"],
+];
+
 function OcrSettings() {
+  const [open, setOpen] = useState(false);
+  const [custom, setCustom] = useState(false);
   const [current, setCurrent] = useState<string>();
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
@@ -38,6 +46,7 @@ function OcrSettings() {
       if (next === defaultOcrModel) await Storage.removeItem(ocrModelKey);
       else await Storage.setItem(ocrModelKey, next);
       setCurrent(next);
+      setOpen(false);
       setValue(next);
       Keyboard.dismiss();
     } catch { setError("Could not save the OCR model. Try again."); }
@@ -45,22 +54,51 @@ function OcrSettings() {
   }
 
   const disabled = saving || current === undefined;
-  return <Section title="Scratch OCR">
-    <Field label="OpenAI model ID" value={value} onChangeText={setValue} editable={!disabled}
-      autoCorrect={false} autoComplete="off" maxLength={200} placeholder={defaultOcrModel} />
-    <Text style={ui.muted}>For handwriting and receipts only. Choose a model that supports images and structured outputs. Costs vary by model.</Text>
-    {current && <Text style={ui.body}>Active model · {current}</Text>}
+  const selected = presets.find(([id]) => id === current);
+  return <View style={ui.stack}>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} disabled={disabled}
+      style={[ui.row, { minHeight: 52 }]} onPress={() => {
+        setOpen(!open);
+        setCustom(!selected);
+        setValue(selected ? "" : current ?? "");
+        setError("");
+      }}>
+      <Ionicons name="scan-outline" size={24} color={color.green} />
+      <View style={ui.fill}>
+        <Text style={ui.label}>Scratch OCR model</Text>
+        <Text style={{ color: color.green, fontSize: 17, fontWeight: "600" }}>{selected?.[1] ?? current ?? "Loading..."}</Text>
+      </View>
+      <Ionicons name={open ? "chevron-up" : "chevron-down"} size={20} color={color.green} />
+    </Pressable>
+    {open && <View style={ui.stack}>
+      <View accessibilityRole="radiogroup">
+        {[...presets, ["", "Custom model"]].map(([id, label]) => {
+          const checked = custom ? !id : current === id;
+          return <Pressable key={label} accessibilityRole="radio" accessibilityState={{ checked }}
+            disabled={saving} onPress={() => {
+              if (id) void save(id);
+              else setCustom(true);
+            }} style={[ui.row, { minHeight: 48, paddingHorizontal: 10, borderRadius: 10,
+              backgroundColor: checked ? color.mint : "transparent" }]}>
+            <Ionicons name={checked ? "radio-button-on" : "radio-button-off"} size={20} color={color.green} />
+            <Text style={[ui.label, ui.fill]}>{label}</Text>
+            {id === defaultOcrModel && <Text style={ui.muted}>Default</Text>}
+          </Pressable>;
+        })}
+      </View>
+      {custom && <>
+        <Field label="OpenAI model ID" value={value} onChangeText={setValue} editable={!disabled}
+          autoCorrect={false} autoComplete="off" maxLength={200} placeholder={defaultOcrModel} />
+        <Button label="Save model" disabled={disabled || !value.trim()} onPress={() => void save(value.trim())} />
+      </>}
+      <Text style={ui.muted}>For handwriting and receipts. Models need image input and structured outputs. Cost and availability vary.</Text>
+    </View>}
     {!!error && <Text style={ui.error}>{error}</Text>}
-    <View style={ui.wrap}>
-      <Button label="Save model" disabled={disabled || !value.trim() || current === value.trim()}
-        onPress={() => void save(value.trim())} />
-      <Button label="Reset to default" variant="secondary" disabled={disabled || (current === defaultOcrModel && value === current)}
-        onPress={() => void save(defaultOcrModel)} />
-    </View>
-  </Section>;
+  </View>;
 }
 
 export function Settings() {
+  const [manage, setManage] = useState(false);
   const [key, setKey] = useState("");
   const [saved, setSaved] = useState<boolean>();
   const [busy, setBusy] = useState(false);
@@ -82,16 +120,28 @@ export function Settings() {
       else await SecureStore.setItemAsync(secret, key.trim());
       setKey("");
       setSaved(!remove);
+      setManage(false);
       Keyboard.dismiss();
     } catch { setError("Couldn’t update secure storage. Try again."); }
     finally { setBusy(false); }
   }
 
   return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 14, gap: 14 }}>
-    <DeviceSettings />
-    <Section title="OpenAI">
-      <Text style={ui.body}>{saved ? "Key saved on this phone" : "Connect your own API key"}</Text>
-      <Text style={ui.muted}>The key is encrypted on this device and excluded from ledger backups. Use a dedicated, restricted key.</Text>
+    <View style={ui.section}>
+      <OcrSettings />
+      <View style={ui.divider} />
+      <Pressable style={[ui.row, { minHeight: 48 }]} accessibilityRole="button"
+        accessibilityState={{ expanded: manage }} disabled={busy || saved === undefined}
+        onPress={() => { setManage(!manage); setKey(""); setError(""); }}>
+        <Ionicons name="key-outline" size={23} color={color.green} />
+        <View style={ui.fill}>
+          <Text style={ui.label}>OpenAI API key</Text>
+          <Text style={ui.muted}>{saved === undefined ? "Checking..." : saved ? "Saved on this phone" : "Add a key for Scratch and chat"}</Text>
+        </View>
+        <Ionicons name={manage ? "chevron-up" : "chevron-down"} size={20} color={color.muted} />
+      </Pressable>
+      {manage && <>
+      <Text style={ui.muted}>Your key is encrypted on this device and excluded from ledger backups. Use a dedicated, restricted key.</Text>
       <Field label="OpenAI API key" placeholder={saved ? "Enter a replacement key" : "sk-…"}
         secureTextEntry autoCorrect={false} autoComplete="off" importantForAutofill="no"
         editable={!busy} value={key} onChangeText={setKey} maxLength={1024} />
@@ -103,9 +153,10 @@ export function Settings() {
             { text: "Cancel" }, { text: "Remove", onPress: () => void change(true) },
           ])} />}
       </View>
-      <Text style={ui.muted}>{model} · {privacy}</Text>
-    </Section>
-    <OcrSettings />
+      </>}
+    </View>
+    <DeviceSettings />
+    <Text style={[ui.muted, { paddingHorizontal: 6 }]}>Chat uses {model}. {privacy}</Text>
   </ScrollView>;
 }
 
