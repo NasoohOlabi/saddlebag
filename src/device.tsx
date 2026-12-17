@@ -1,5 +1,6 @@
 import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Alert, AppState, Modal, Switch, Text, View } from "react-native";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { Alert, AppState, Modal, StyleSheet, Switch, Text, View } from "react-native";
 import * as Auth from "expo-local-authentication";
 import * as Notifications from "expo-notifications";
 import Storage from "expo-sqlite/kv-store";
@@ -20,37 +21,80 @@ const authenticate = () => Auth.authenticateAsync({
 export function DeviceGate({ children }: { children: ReactNode }) {
   const [locked, setLocked] = useState(() => Storage.getItemSync(lockKey) === "on");
   const [started, setStarted] = useState(!locked);
-  const [checking, setChecking] = useState(false);
-  const [error, setError] = useState("");
-  const background = useRef(false);
   useEffect(() => {
     const listener = AppState.addEventListener("change", state => {
-      background.current = state === "background";
-      if (background.current && Storage.getItemSync(lockKey) === "on") setLocked(true);
+      if (state === "background" && Storage.getItemSync(lockKey) === "on") setLocked(true);
     });
     return () => listener.remove();
   }, []);
-  async function unlock() {
-    setChecking(true);
-    try {
-      if ((await authenticate()).success && !background.current) {
-        setLocked(false);
-        setStarted(true);
-      }
-    } catch { setError("Couldn’t open Android authentication. Try again."); }
-    finally { setChecking(false); }
-  }
   return <>
     {started && <Locked.Provider value={locked}>{children}</Locked.Provider>}
-    {locked && <Modal visible onRequestClose={() => {}}>
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: color.background, gap: 16 }}>
-        <Text style={ui.title}>{appName} is locked</Text>
-        <Button label="Unlock" disabled={checking} onPress={() => void unlock()} />
-        {!!error && <Text style={ui.error}>{error}</Text>}
-      </View>
-    </Modal>}
+    {locked && <LockScreen onUnlock={() => { setStarted(true); setLocked(false); }} />}
   </>;
 }
+
+function LockScreen({ onUnlock }: { onUnlock: () => void }) {
+  const [shown, setShown] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef(false);
+
+  async function unlock() {
+    if (pending.current || AppState.currentState !== "active") return;
+    pending.current = true;
+    setChecking(true);
+    setError("");
+    try {
+      const result = await authenticate();
+      if (result.success && AppState.currentState === "active") onUnlock();
+      else if (!result.success && result.error === "not_enrolled") {
+        setError("Set up a screen lock in Android Settings, then try again.");
+      }
+    } catch { setError("Could not open Android authentication. Try again."); }
+    finally { pending.current = false; setChecking(false); }
+  }
+
+  useEffect(() => {
+    if (!shown) return;
+    // The device credential screen can itself background the app.
+    let needsPrompt = AppState.currentState !== "active";
+    const listener = AppState.addEventListener("change", state => {
+      if (state === "background") needsPrompt = true;
+      if (state === "active" && needsPrompt) {
+        needsPrompt = false;
+        void unlock();
+      }
+    });
+    if (!needsPrompt) void unlock();
+    return () => listener.remove();
+  }, [shown]);
+
+  return <Modal visible onShow={() => setShown(true)} onRequestClose={() => {}}>
+    <View style={gate.screen}>
+      <View style={gate.content}>
+        <View style={gate.mark}>
+          <Ionicons name="lock-closed-outline" size={40} color={color.green} />
+        </View>
+        <Text accessibilityRole="header" style={gate.title}>{appName} is locked</Text>
+        <Text style={[ui.muted, gate.center]}>Use your fingerprint or screen lock to continue.</Text>
+        {!!error && <Text accessibilityRole="alert" style={[ui.error, gate.center]}>{error}</Text>}
+        <View style={gate.action}>
+          <Button label={checking ? "Unlocking..." : "Unlock"} disabled={checking} onPress={() => void unlock()} />
+        </View>
+      </View>
+    </View>
+  </Modal>;
+}
+
+const gate = StyleSheet.create({
+  screen: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: color.background, padding: 28 },
+  content: { width: "100%", maxWidth: 340, alignItems: "center", gap: 10 },
+  mark: { width: 84, height: 84, borderRadius: 42, backgroundColor: color.mint,
+    alignItems: "center", justifyContent: "center", marginBottom: 12 },
+  title: { color: color.ink, fontSize: 24, fontWeight: "700", textAlign: "center", letterSpacing: -0.5 },
+  center: { textAlign: "center", maxWidth: 250 },
+  action: { marginTop: 16, width: "100%" },
+});
 
 export function DeviceSettings() {
   const [lock, setLock] = useState(() => Storage.getItemSync(lockKey) === "on");

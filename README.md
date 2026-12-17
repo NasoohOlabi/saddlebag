@@ -10,7 +10,7 @@ Saddlebag is a personal Android ledger built with Expo and React Native. SQLite 
 - **S Pen** — long-press the single Saddlebag app icon and choose Scratch, or tap Scratch inside the app. The separate Scratch launcher for Air Command has been removed.
 - **Widget** — long-press the home screen and find Saddlebag in Widgets. The three actions show no balances.
 - **Recents** — Android 13 and later hide the app preview automatically.
-- **App lock** — enable in More → Settings to require strong biometrics or the device credential after leaving Saddlebag. This is a screen lock. It does not encrypt the ledger. Keep a device credential enrolled.
+- **App lock** — enable in More → Settings to automatically prompt for strong biometrics or your device credential when opening or returning to Saddlebag. If you cancel, tap **Unlock** to retry. This is a screen lock. It does not encrypt the ledger. Keep a device credential enrolled.
 - **Daily reminder** — enable in More → Settings and allow notifications. Android schedules a local reminder around 8 PM with no balances or transaction details. Delivery can vary with power management.
 
 ## Scratch
