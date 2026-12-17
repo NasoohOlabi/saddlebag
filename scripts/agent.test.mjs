@@ -1,53 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ask, ChatError, reviewMessage } from "../src/agent.ts";
-import { chooseOcr, rateOcr, availableOcr, parseScratch } from "../src/scratch-ai.ts";
+import { ocrModels, selectedOcr, parseScratch } from "../src/scratch-ai.ts";
 
-test("OCR discovers available vision families without sending note data", async () => {
-  const signal = new AbortController().signal;
-  const models = await availableOcr("dummy", signal, async (url, options) => {
-    assert.equal(url, "https://api.openai.com/v1/models");
-    assert.deepEqual(options, { signal, headers: { Authorization: "Bearer dummy" } });
-    return Response.json({ data: [
-      ...["gpt-5.4-mini", "gpt-5.4-mini-2026-03-17", "gpt-5.9", "gpt-4.1-nano",
-        "gpt-4o-2024-05-13", "gpt-4o-mini-transcribe", "gpt-image-1", "o3-mini",
-        "gpt-4o-mini-2024-07-18", "o3", "o3", "gpt-5-search-api"].map(id => ({ id })),
-      { id: "gpt-5", shutdown_date: "2020-01-01" },
-    ] });
-  });
-  assert.equal(chooseOcr({ recent: [], generation: 0 }, models), "gpt-5.4-mini");
-  assert.ok(!models.includes("gpt-5"));
-  assert.throws(() => chooseOcr({}, ["gpt-4o", "gpt-5.3", "o3", "gpt-5"]), ChatError);
-  await assert.rejects(availableOcr("dummy", signal, async () => new Response(null, { status: 403 })),
-    /model list permissions/);
-});
-
-test("OCR escalates on repeated poor ratings and cautiously retries a cheaper tier", () => {
-  const ids = ["gpt-5.4", "gpt-5.4-mini", "gpt-4.1", "gpt-6-luna"];
-  let state = { recent: [], generation: 0 };
-  const next = () => chooseOcr(state, ids);
-  const rate = good => {
-    state = rateOcr(state, { model: next(), generation: state.generation }, good);
-  };
-  assert.equal(next(), "gpt-6-luna");
-  rate(false);
-  rate(true);
-  assert.equal(next(), "gpt-6-luna");
-  rate(false);
-  assert.equal(next(), "gpt-5.4-mini");
-  for (let i = 0; i < 5; i++) rate(true);
-  assert.equal(next(), "gpt-6-luna");
-  rate(false);
-  assert.equal(next(), "gpt-5.4-mini");
-  assert.equal(rateOcr(state, { generation: 0, model: "gpt-6-luna" }, false), state);
-  assert.equal(rateOcr(state, { generation: state.generation, rating: false }, false), state);
-  rate(false);
-  rate(false);
-  assert.equal(next(), "gpt-5.4");
-  rate(false);
-  rate(false);
-  assert.equal(next(), "gpt-5.4");
-  assert.equal(chooseOcr({}, ["gpt-5.4-mini", "gpt-5.4-nano"]), "gpt-5.4-nano");
+test("Scratch OCR only offers Luna and Terra and ignores legacy overrides", () => {
+  assert.deepEqual(ocrModels, ["gpt-6-luna", "gpt-6.1-terra"]);
+  for (const id of [null, undefined, "gpt-4o", "gpt-5.4-mini", "gpt-6.2-sol"]) {
+    assert.equal(selectedOcr(id), "gpt-6-luna");
+  }
+  for (const id of ocrModels) assert.equal(selectedOcr(id), id);
 });
 
 test("Scratch sends only the selected inputs and leaves missing account and currency blank", async () => {
@@ -71,9 +32,9 @@ test("Scratch sends only the selected inputs and leaves missing account and curr
   assert.equal(parsed.draft.currency, undefined);
   assert.equal(parsed.draft.time, "14:55");
   assert.equal(parsed.draft.date, "2026-03-02");
-  const custom = { ocrModel: "gpt-5.4", request: async (_, options) => {
+  const custom = { ocrModel: "gpt-6.1-terra", request: async (_, options) => {
     const body = JSON.parse(options.body);
-    assert.equal(body.model, body.input[0].content.length > 1 ? "gpt-5.4" : "gpt-5.4-mini");
+    assert.equal(body.model, body.input[0].content.length > 1 ? "gpt-6.1-terra" : "gpt-5.4-mini");
     assert.equal(body.reasoning?.effort, body.input[0].content.length > 1 ? "medium" : undefined);
     return reply(null);
   }};

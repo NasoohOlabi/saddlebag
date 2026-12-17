@@ -2,47 +2,10 @@ import { z } from "zod";
 import { ChatError, model } from "./agent.ts";
 import { currency, type Transaction } from "./ledger.ts";
 
-// Standard token price order. Only reviewed image + structured output models qualify.
-const tiers = ["gpt-6-luna", "gpt-5.4-nano", "gpt-5.4-mini", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-5.4"] as const;
-type Tier = typeof tiers[number];
-export type OcrState = { target?: Tier; recent: boolean[]; generation: number; fallback?: Tier };
-export type Scan = { kind: "handwriting" | "receipt"; model: Tier; generation: number; rating?: boolean };
-
-export function chooseOcr(state: OcrState, ids: string[]) {
-  const available = tiers.filter(id => ids.includes(id));
-  // Sol and 5.4 are alternatives at the top, not successive upgrades.
-  if (available.includes("gpt-6.2-sol") && available.includes("gpt-5.4")) available.pop();
-  if (!available.length) throw new ChatError("No supported OCR model is available for this key.");
-  const target = state.target ?? tiers[0];
-  const index = available.findIndex(id => tiers.indexOf(id) >= tiers.indexOf(target));
-  const position = index < 0 ? available.length - 1 : index;
-  const recent = available[position] === target ? state.recent : [];
-  const up = recent.slice(-3).filter(good => !good).length >= 2;
-  const down = recent.length === 5 && recent.every(Boolean);
-  return available[Math.max(0, Math.min(available.length - 1, position + Number(up) - Number(down)))];
-}
-
-export function rateOcr(state: OcrState, scan: Scan, good: boolean): OcrState {
-  if (scan.generation !== state.generation || scan.rating !== undefined) return state;
-  const changed = scan.model !== state.target;
-  const trial = state.target && tiers.indexOf(scan.model) < tiers.indexOf(state.target);
-  const recent = [...(changed ? [] : state.recent), good].slice(-5);
-  const fallback = trial ? state.target : changed ? undefined : state.fallback;
-  if (fallback && !good) return { target: fallback, recent: [], generation: state.generation + 1 };
-  return { target: scan.model, recent, generation: state.generation + Number(changed && !!state.target),
-    fallback: recent.length < 2 ? fallback : undefined };
-}
-
-export async function availableOcr(key: string, signal: AbortSignal, request: typeof fetch = fetch) {
-  const response = await request("https://api.openai.com/v1/models", {
-    signal, headers: { Authorization: "Bearer " + key },
-  });
-  if (!response.ok) throw new ChatError("Check your OpenAI key and model list permissions in Settings.");
-  const { data } = z.object({ data: z.array(z.object({
-    id: z.string(), shutdown_date: z.string().nullish(),
-  })) }).parse(await response.json());
-  const today = new Date().toISOString().slice(0, 10);
-  return data.filter(m => !m.shutdown_date || m.shutdown_date > today).map(m => m.id);
+export const ocrModelKey = "scratch.ocrModel";
+export const ocrModels = ["gpt-6-luna", "gpt-6.1-terra"] as const;
+export function selectedOcr(saved?: string | null) {
+  return ocrModels.find(id => id === saved) ?? ocrModels[0];
 }
 
 const extraction = z.strictObject({
@@ -55,9 +18,8 @@ const extraction = z.strictObject({
 });
 
 export async function parseScratch(key: string, note: { text: string; created: string }, images: string[],
-  signal: AbortSignal, { request = fetch, ocrModel }: { request?: typeof fetch; ocrModel?: Tier } = {}) {
-  const selected = images.length ? ocrModel ?? tiers[0] : model;
-  if (images.length && !tiers.some(id => id === selected)) throw new ChatError("Unsupported OCR model.");
+  signal: AbortSignal, { request = fetch, ocrModel }: { request?: typeof fetch; ocrModel?: string | null } = {}) {
+  const selected = images.length ? selectedOcr(ocrModel) : model;
   const { $schema, ...schema } = z.toJSONSchema(extraction);
   const response = await request("https://api.openai.com/v1/responses", {
     method: "POST", signal, headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },

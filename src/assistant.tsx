@@ -5,16 +5,19 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ask, ChatError, model, reviewMessage, type Message } from "./agent.ts";
+import { ocrModelKey, ocrModels, selectedOcr } from "./scratch-ai.ts";
 import { Editor } from "./editor.tsx";
 import { DeviceSettings } from "./device.tsx";
 import type { Entry, EntryRecord } from "./ledger.ts";
-import { Button, color, Field, ui } from "./ui.tsx";
+import { Button, Choices, color, Field, ui } from "./ui.tsx";
 
 export const secret = "saddlebag.openai";
 const history = "assistant.history";
 const privacy = "When you send a message, OpenAI receives recent chat and requested ledger details. API charges apply.";
 
 export function Settings() {
+  const [ocr, setOcr] = useState(() => selectedOcr(Storage.getItemSync(ocrModelKey)));
+  const [ocrError, setOcrError] = useState(false);
   const [manage, setManage] = useState(false);
   const [key, setKey] = useState("");
   const [saved, setSaved] = useState<boolean>();
@@ -45,13 +48,16 @@ export function Settings() {
 
   return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 14, gap: 14 }}>
     <View style={ui.section}>
-      <View style={ui.row}>
-        <Ionicons name="scan-outline" size={24} color={color.green} />
-        <View style={ui.fill}>
-          <Text style={ui.label}>Automatic Scratch OCR</Text>
-          <Text style={ui.muted}>Starts with the lowest-priced available option. Your ratings adjust future scans on this phone. Higher tiers cost more.</Text>
-        </View>
-      </View>
+      <Choices label="Scratch OCR model" values={ocrModels} value={ocr}
+        display={id => id === "gpt-6-luna" ? "GPT-6 Luna" : "GPT-6.1 Terra"}
+        onChange={id => {
+          try {
+            Storage.setItemSync(ocrModelKey, id);
+            setOcr(id);
+            setOcrError(false);
+          } catch { setOcrError(true); }
+        }} />
+      {ocrError && <Text style={ui.error}>Could not save your OCR model. Try again.</Text>}
       <View style={ui.divider} />
       <Pressable style={[ui.row, { minHeight: 48 }]} accessibilityRole="button"
         accessibilityState={{ expanded: manage }} disabled={busy || saved === undefined}

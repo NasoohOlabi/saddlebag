@@ -12,8 +12,9 @@ import { ChatError } from "./agent.ts";
 import { Editor } from "./editor.tsx";
 import { today } from "./format.ts";
 import type { EntryRecord } from "./ledger.ts";
-import { availableOcr, chooseOcr, parseScratch, type Scan } from "./scratch-ai.ts";
-import { ocrState, rateScratch, postScratch, readScratch, removeScratch, scratchList, writeScratch, type ScratchNote } from "./storage.ts";
+import Storage from "expo-sqlite/kv-store";
+import { ocrModelKey, parseScratch } from "./scratch-ai.ts";
+import { postScratch, readScratch, removeScratch, scratchList, writeScratch, type ScratchNote } from "./storage.ts";
 import { Button, color, Field, Section, ui } from "./ui.tsx";
 
 function fresh(): ScratchNote {
@@ -65,7 +66,7 @@ export function Scratch({ close, records, reload, initial }: {
   useEffect(() => { void refresh().catch(() => setError("Couldn’t load notes.")); }, []);
 
   function change(patch: Partial<ScratchNote>) {
-    setNote(current => ({ ...current, ...patch, scan: undefined, draft: undefined }));
+    setNote(current => ({ ...current, ...patch, draft: undefined }));
     setDirty(true);
     setError("");
   }
@@ -104,7 +105,7 @@ export function Scratch({ close, records, reload, initial }: {
     const source = new File(pick.assets[0].uri);
     try {
       const photo = await copyImage(source.uri);
-      const next = { ...note, photo, scan: undefined, draft: undefined };
+      const next = { ...note, photo, draft: undefined };
       await writeScratch(next);
       setNote(next);
       setDirty(false);
@@ -125,18 +126,12 @@ export function Scratch({ close, records, reload, initial }: {
     }
     if (active.current.signal.aborted) return;
     const input = fromTranscript ? { created: note.created, text: note.transcript! } : note;
-    let scan: Scan | undefined;
-    if (images.length) {
-      const kind = note.strokes.length ? "handwriting" : "receipt";
-      const state = await ocrState(kind);
-      const ids = await availableOcr(key, active.current.signal);
-      scan = { kind, model: chooseOcr(state, ids), generation: state.generation };
-    }
-    const result = await parseScratch(key, input, images, active.current.signal, { ocrModel: scan?.model });
+    const ocrModel = images.length ? await Storage.getItem(ocrModelKey) : null;
+    const result = await parseScratch(key, input, images, active.current.signal, { ocrModel });
     if (active.current.signal.aborted) return;
     const next = fromTranscript
       ? { ...note, draft: result.draft }
-      : { ...note, scan, draft: undefined, ...result };
+      : { ...note, draft: undefined, ...result };
     if (fromTranscript && !result.draft) setError("No single transaction found in the transcription.");
     await writeScratch(next);
     setNote(next);
@@ -150,7 +145,7 @@ export function Scratch({ close, records, reload, initial }: {
       const strokes = [...current.strokes];
       if (start || !strokes.length) strokes.push("M" + point + "l0.1 0");
       else strokes[strokes.length - 1] += "L" + point;
-      return { ...current, strokes, scan: undefined, draft: undefined };
+      return { ...current, strokes, draft: undefined };
     });
     setDirty(true);
   }
@@ -218,18 +213,6 @@ export function Scratch({ close, records, reload, initial }: {
               setError("");
             }} />
           {posted && dirty && <Button label="Save changes" disabled={busy} onPress={() => void run(save)} />}
-          {note.scan && <View style={ui.stack}>
-            <Text style={ui.muted}>{note.scan.model} {note.scan.rating === undefined
-              ? "  How was the original transcription?" : note.scan.rating ? "  Rated good" : "  Rated poor"}</Text>
-            {note.scan.rating === undefined && <View style={ui.wrap}>
-              {[true, false].map(good => <Button key={String(good)} label={good ? "Good" : "Poor"}
-                variant="secondary" disabled={busy} onPress={() => void run(async () => {
-                  setNote(await rateScratch(note, good));
-                  setDirty(false);
-                  await refresh();
-                })} />)}
-            </View>}
-          </View>}
           {!posted && !note.draft && <Button label="Draft from transcription"
             disabled={busy || !note.transcript.trim()} onPress={() =>
               Alert.alert("Send transcription to OpenAI?", "Only the transcription and capture time will be sent. API charges apply.", [
