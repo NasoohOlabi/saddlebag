@@ -5,6 +5,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ask, ChatError, model, reviewMessage, type Message } from "./agent.ts";
+import { defaultOcrModel, ocrModelKey } from "./scratch-ai.ts";
 import { Editor } from "./editor.tsx";
 import { DeviceSettings } from "./device.tsx";
 import type { Entry, EntryRecord } from "./ledger.ts";
@@ -13,6 +14,51 @@ import { Button, color, Field, Section, ui } from "./ui.tsx";
 export const secret = "saddlebag.openai";
 const history = "assistant.history";
 const privacy = "When you send a message, OpenAI receives recent chat and requested ledger details. API charges apply.";
+
+function OcrSettings() {
+  const [current, setCurrent] = useState<string>();
+  const [value, setValue] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    void Storage.getItem(ocrModelKey).then(saved => {
+      setCurrent(saved || defaultOcrModel);
+      setValue(saved || defaultOcrModel);
+    }).catch(() => setError("Could not load the OCR model. Reopen Settings to retry."));
+  }, []);
+
+  async function save(next: string) {
+    if (!/^[a-zA-Z0-9._:-]+$/.test(next) || /^sk-/i.test(next)) {
+      setError("Enter a model ID, not an API key or URL.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      if (next === defaultOcrModel) await Storage.removeItem(ocrModelKey);
+      else await Storage.setItem(ocrModelKey, next);
+      setCurrent(next);
+      setValue(next);
+      Keyboard.dismiss();
+    } catch { setError("Could not save the OCR model. Try again."); }
+    finally { setSaving(false); }
+  }
+
+  const disabled = saving || current === undefined;
+  return <Section title="Scratch OCR">
+    <Field label="OpenAI model ID" value={value} onChangeText={setValue} editable={!disabled}
+      autoCorrect={false} autoComplete="off" maxLength={200} placeholder={defaultOcrModel} />
+    <Text style={ui.muted}>For handwriting and receipts only. Choose a model that supports images and structured outputs. Costs vary by model.</Text>
+    {current && <Text style={ui.body}>Active model · {current}</Text>}
+    {!!error && <Text style={ui.error}>{error}</Text>}
+    <View style={ui.wrap}>
+      <Button label="Save model" disabled={disabled || !value.trim() || current === value.trim()}
+        onPress={() => void save(value.trim())} />
+      <Button label="Reset to default" variant="secondary" disabled={disabled || (current === defaultOcrModel && value === current)}
+        onPress={() => void save(defaultOcrModel)} />
+    </View>
+  </Section>;
+}
 
 export function Settings() {
   const [key, setKey] = useState("");
@@ -59,6 +105,7 @@ export function Settings() {
       </View>
       <Text style={ui.muted}>{model} · {privacy}</Text>
     </Section>
+    <OcrSettings />
   </ScrollView>;
 }
 

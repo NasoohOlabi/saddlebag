@@ -17,6 +17,8 @@ Saddlebag is a personal Android ledger built with Expo and React Native. SQLite 
 
 Tap **Scratch** beside chat on any main tab. Write on the pad with a pen or finger, type a note, or attach one receipt image. **Save** opens a blank pad. Back also saves changes. Scroll down to reopen saved notes. Images are stored as private JPEG copies up to 2400 pixels on the longest side. Scratch notes and images stay on this phone and are excluded from ledger exports. Uninstalling removes them.
 
+Under **More → Settings → Scratch OCR**, enter an OpenAI model ID and tap **Save model**. The choice stays on this phone and applies to handwriting and receipt images only. Use a Responses API model with image input and structured outputs. **Reset to default** restores `gpt-5.4-mini`. Chat and text-only drafts are unaffected.
+
 **Parse with AI** asks before sending the selected note, its capture date and time, handwriting and image directly to OpenAI. API charges apply. Edit the transcription directly and tap **Save changes** or Back. Editing clears the proposed transaction. **Draft from transcription** sends only the corrected text and capture timestamp to OpenAI. **Parse with AI** replaces the transcription from the original inputs. Changes to a posted note leave the ledger untouched. Missing dates default to the capture date. Fill in missing details and check the amount, currency and date before saving. A note can post one transaction. Deleting a note leaves posted entries intact.
 
 ## Recurring payments

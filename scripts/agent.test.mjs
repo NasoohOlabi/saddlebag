@@ -8,22 +8,30 @@ test("Scratch sends only the selected inputs and leaves missing account and curr
   const images = ["data:image/jpeg;base64,abc", "data:image/png;base64,xyz"];
   const reply = transaction => result({ type: "message", content: [{ type: "output_text",
     text: JSON.stringify({ transcript: "Lunch 12", transaction }) }] });
-  const parsed = await parseScratch("dummy", note, images, new AbortController().signal, async (_, options) => {
+  const parsed = await parseScratch("dummy", note, images, new AbortController().signal, { request: async (_, options) => {
     const body = JSON.parse(options.body);
     assert.equal(body.store, false);
     assert.equal(body.tools, undefined);
     assert.doesNotMatch(options.body, /private-id|old private result|dummy/);
+    assert.equal(body.model, "gpt-5.4-mini");
     assert.equal(body.reasoning.effort, "medium");
     assert.ok(body.input[0].content.slice(1).every(img => img.detail === "high"));
     assert.deepEqual(body.input[0].content.slice(1).map(img => img.image_url), images);
     return reply({ description: "Lunch", date: null, time: null, amount: 12, category: "Expense", currency: null, account: null });
-  });
+  }});
   assert.equal(parsed.draft.amount, -12);
   assert.equal(parsed.draft.account, undefined);
   assert.equal(parsed.draft.currency, undefined);
   assert.equal(parsed.draft.time, "14:55");
   assert.equal(parsed.draft.date, "2026-03-02");
-  const onlyText = await parseScratch("dummy", note, [], new AbortController().signal, async () => reply(null));
+  const custom = { ocrModel: "custom-vision", request: async (_, options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(body.model, body.input[0].content.length > 1 ? "custom-vision" : "gpt-5.4-mini");
+    assert.equal(body.reasoning, undefined);
+    return reply(null);
+  }};
+  await parseScratch("dummy", note, images, new AbortController().signal, custom);
+  const onlyText = await parseScratch("dummy", note, [], new AbortController().signal, custom);
   assert.deepEqual(onlyText, { transcript: "Lunch 12" });
 });
 

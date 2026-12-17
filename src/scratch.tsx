@@ -12,7 +12,8 @@ import { ChatError } from "./agent.ts";
 import { Editor } from "./editor.tsx";
 import { today } from "./format.ts";
 import type { EntryRecord } from "./ledger.ts";
-import { parseScratch } from "./scratch-ai.ts";
+import Storage from "expo-sqlite/kv-store";
+import { ocrModelKey, parseScratch } from "./scratch-ai.ts";
 import { postScratch, readScratch, removeScratch, scratchList, writeScratch, type ScratchNote } from "./storage.ts";
 import { Button, color, Field, Section, ui } from "./ui.tsx";
 
@@ -125,7 +126,8 @@ export function Scratch({ close, records, reload, initial }: {
     }
     if (active.current.signal.aborted) return;
     const input = fromTranscript ? { created: note.created, text: note.transcript! } : note;
-    const result = await parseScratch(key, input, images, active.current.signal);
+    const ocrModel = images.length ? await Storage.getItem(ocrModelKey) : null;
+    const result = await parseScratch(key, input, images, active.current.signal, { ocrModel });
     if (active.current.signal.aborted) return;
     const next = fromTranscript
       ? { ...note, draft: result.draft }
