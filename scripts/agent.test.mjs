@@ -13,6 +13,8 @@ test("Scratch sends only the selected inputs and leaves missing account and curr
     assert.equal(body.store, false);
     assert.equal(body.tools, undefined);
     assert.doesNotMatch(options.body, /private-id|old private result|dummy/);
+    assert.equal(body.reasoning.effort, "medium");
+    assert.ok(body.input[0].content.slice(1).every(img => img.detail === "high"));
     assert.deepEqual(body.input[0].content.slice(1).map(img => img.image_url), images);
     return reply({ description: "Lunch", date: null, time: null, amount: 12, category: "Expense", currency: null, account: null });
   });

@@ -59,13 +59,13 @@ export function Scratch({ close, records, reload, initial }: {
   const active = useRef<AbortController | null>(null);
   const item = items.find(row => row.id === note.id);
   const posted = !!item?.posted;
-  const hasData = !!(note.text.trim() || note.strokes.length || note.photo);
+  const hasData = !!(note.transcript?.trim() || note.text.trim() || note.strokes.length || note.photo);
 
   async function refresh() { setItems(await scratchList()); }
   useEffect(() => { void refresh().catch(() => setError("Couldn’t load notes.")); }, []);
 
   function change(patch: Partial<ScratchNote>) {
-    setNote(current => ({ ...current, ...patch, transcript: undefined, draft: undefined }));
+    setNote(current => ({ ...current, ...patch, draft: undefined }));
     setDirty(true);
     setError("");
   }
@@ -104,7 +104,7 @@ export function Scratch({ close, records, reload, initial }: {
     const source = new File(pick.assets[0].uri);
     try {
       const photo = await copyImage(source.uri);
-      const next = { ...note, photo, transcript: undefined, draft: undefined };
+      const next = { ...note, photo, draft: undefined };
       await writeScratch(next);
       setNote(next);
       setDirty(false);
@@ -112,21 +112,25 @@ export function Scratch({ close, records, reload, initial }: {
     } finally { if (source.exists) source.delete(); }
   }
 
-  async function parse() {
+  async function parse(fromTranscript = false) {
     active.current = new AbortController();
     await save();
     const key = await getItemAsync(secret);
     if (!key) throw new ChatError("Add your OpenAI key in More → Settings first.");
     const images: string[] = [];
-    if (note.photo) images.push("data:image/jpeg;base64," + await new File(Paths.document, note.photo).base64());
-    if (note.strokes.length && svg.current) {
+    if (!fromTranscript && note.photo) images.push("data:image/jpeg;base64," + await new File(Paths.document, note.photo).base64());
+    if (!fromTranscript && note.strokes.length && svg.current) {
       const png = await new Promise<string>(resolve => svg.current!.toDataURL(resolve, { width: 1440, height: 1080 }));
       images.push("data:image/png;base64," + png.replace(/\s/g, ""));
     }
     if (active.current.signal.aborted) return;
-    const result = await parseScratch(key, note, images, active.current.signal);
+    const input = fromTranscript ? { created: note.created, text: note.transcript! } : note;
+    const result = await parseScratch(key, input, images, active.current.signal);
     if (active.current.signal.aborted) return;
-    const next = { ...note, draft: undefined, ...result };
+    const next = fromTranscript
+      ? { ...note, draft: result.draft }
+      : { ...note, draft: undefined, ...result };
+    if (fromTranscript && !result.draft) setError("No single transaction found in the transcription.");
     await writeScratch(next);
     setNote(next);
     await refresh();
@@ -139,7 +143,7 @@ export function Scratch({ close, records, reload, initial }: {
       const strokes = [...current.strokes];
       if (start || !strokes.length) strokes.push("M" + point + "l0.1 0");
       else strokes[strokes.length - 1] += "L" + point;
-      return { ...current, strokes, draft: undefined, transcript: undefined };
+      return { ...current, strokes, draft: undefined };
     });
     setDirty(true);
   }
@@ -192,13 +196,27 @@ export function Scratch({ close, records, reload, initial }: {
         {!posted && <View style={ui.wrap}>
           {!note.photo && <Button label="Add image" variant="secondary" disabled={busy} onPress={() => void run(attach)} />}
           {item && dirty && <Button label="Save changes" disabled={busy} onPress={() => void run(save)} />}
-          <Button label={busy ? "Working…" : "Parse with AI"} disabled={busy || !hasData} onPress={() =>
-            Alert.alert("Send this note to OpenAI?", "Only this note, handwriting and attached image will be sent. API charges apply.", [
-              { text: "Cancel" }, { text: "Send", onPress: () => void run(parse) },
+          <Button label={busy ? "Working…" : "Parse with AI"} disabled={busy || !(note.text.trim() || note.photo || note.strokes.length)} onPress={() =>
+            Alert.alert(note.transcript !== undefined ? "Replace transcription and draft?" : "Send this note to OpenAI?", "OpenAI will receive the quick note, capture time, handwriting and attached image. API charges apply.", [
+              { text: "Cancel" }, { text: "Send", onPress: () => void run(() => parse()) },
             ])} />
           {busy && active.current && <Button label="Stop" variant="secondary" onPress={() => active.current?.abort()} />}
         </View>}
-        {!!note.transcript && <Section title="Transcription"><Text selectable style={ui.body}>{note.transcript}</Text></Section>}
+        {note.transcript !== undefined && <>
+          <Field label="Transcription" multiline value={note.transcript} editable={!busy}
+            placeholder="Enter the transcription here" autoCorrect={false}
+            onChangeText={transcript => {
+              setNote(current => ({ ...current, transcript, draft: undefined }));
+              setDirty(true);
+              setError("");
+            }} />
+          {posted && dirty && <Button label="Save changes" disabled={busy} onPress={() => void run(save)} />}
+          {!posted && !note.draft && <Button label="Draft from transcription"
+            disabled={busy || !note.transcript.trim()} onPress={() =>
+              Alert.alert("Send transcription to OpenAI?", "Only the transcription and capture time will be sent. API charges apply.", [
+                { text: "Cancel" }, { text: "Send", onPress: () => void run(() => parse(true)) },
+              ])} />}
+        </>}
         {!posted && note.draft && <Button label="Review transaction" disabled={busy} onPress={() => setReview(true)} />}
         {(item || hasData) && <Button label="Delete note" variant="danger" disabled={busy} onPress={erase} />}
         <Section title={"Saved notes · " + items.length}>
