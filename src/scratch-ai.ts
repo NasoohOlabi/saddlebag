@@ -5,6 +5,29 @@ import { currency, type Transaction } from "./ledger.ts";
 export const ocrModelKey = "scratch.ocrModel";
 export const defaultOcrModel = "gpt-5.4-mini";
 
+// /models lists IDs, not supported modalities. Prefer general-purpose vision families.
+const visionFamily = /^(?:gpt-(?:4o|4\.1|[5-9]|[1-9]\d+)(?:\.\d+)?(?:-mini|-nano|-pro)?|o1|o3|o4-mini)(?:-\d{4}-\d{2}-\d{2})?$/;
+
+export async function listOcrModels(key: string, signal: AbortSignal, request: typeof fetch = fetch) {
+  const response = await request("https://api.openai.com/v1/models", {
+    signal, headers: { Authorization: "Bearer " + key },
+  });
+  if (!response.ok) throw new ChatError(response.status === 401 || response.status === 403
+    ? "Check your OpenAI key and model list permissions."
+    : "Could not load OpenAI models.");
+  const { data } = z.object({ data: z.array(z.object({
+    id: z.string(), shutdown_date: z.string().nullish(),
+  })) }).parse(await response.json());
+  const today = new Date().toISOString().slice(0, 10);
+  const ids = new Set(data.filter(({ id, shutdown_date }) =>
+    visionFamily.test(id) && id !== "gpt-4o-2024-05-13" && (!shutdown_date || shutdown_date > today)
+  ).map(item => item.id));
+  return [...ids].filter(id => {
+    const alias = id.replace(/-\d{4}-\d{2}-\d{2}$/, "");
+    return alias === id || !ids.has(alias);
+  }).sort().reverse();
+}
+
 const extraction = z.strictObject({
   transcript: z.string(),
   transaction: z.strictObject({

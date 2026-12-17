@@ -1,7 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ask, ChatError, reviewMessage } from "../src/agent.ts";
-import { parseScratch } from "../src/scratch-ai.ts";
+import { listOcrModels, parseScratch } from "../src/scratch-ai.ts";
+
+test("OCR discovers available vision families without sending note data", async () => {
+  const signal = new AbortController().signal;
+  const models = await listOcrModels("dummy", signal, async (url, options) => {
+    assert.equal(url, "https://api.openai.com/v1/models");
+    assert.deepEqual(options, { signal, headers: { Authorization: "Bearer dummy" } });
+    return Response.json({ data: [
+      ...["gpt-5.4-mini", "gpt-5.4-mini-2026-03-17", "gpt-5.9", "gpt-4.1-nano",
+        "gpt-4o-2024-05-13", "gpt-4o-mini-transcribe", "gpt-image-1", "o3-mini",
+        "gpt-4o-mini-2024-07-18", "o3", "o3", "gpt-5-search-api"].map(id => ({ id })),
+      { id: "gpt-5", shutdown_date: "2020-01-01" },
+    ] });
+  });
+  assert.deepEqual(models.sort(), ["gpt-4.1-nano", "gpt-4o-mini-2024-07-18", "gpt-5.4-mini", "gpt-5.9", "o3"]);
+  await assert.rejects(listOcrModels("dummy", signal, async () => new Response(null, { status: 403 })),
+    /model list permissions/);
+});
 
 test("Scratch sends only the selected inputs and leaves missing account and currency blank", async () => {
   const note = { created: "2026-03-02 14:55", text: "Lunch", id: "private-id", transcript: "old private result" };

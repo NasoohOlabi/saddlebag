@@ -5,7 +5,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ask, ChatError, model, reviewMessage, type Message } from "./agent.ts";
-import { defaultOcrModel, ocrModelKey } from "./scratch-ai.ts";
+import { defaultOcrModel, listOcrModels, ocrModelKey } from "./scratch-ai.ts";
 import { Editor } from "./editor.tsx";
 import { DeviceSettings } from "./device.tsx";
 import type { Entry, EntryRecord } from "./ledger.ts";
@@ -15,13 +15,11 @@ export const secret = "saddlebag.openai";
 const history = "assistant.history";
 const privacy = "When you send a message, OpenAI receives recent chat and requested ledger details. API charges apply.";
 
-const presets = [
-  [defaultOcrModel, "GPT-5.4 mini"],
-  ["gpt-5.4", "GPT-5.4"],
-  ["gpt-4.1", "GPT-4.1"],
-];
-
-function OcrSettings() {
+function OcrSettings({ hasKey }: { hasKey?: boolean }) {
+  const [models, setModels] = useState<string[]>([]);
+  const [notice, setNotice] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [refresh, setRefresh] = useState(0);
   const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState(false);
   const [current, setCurrent] = useState<string>();
@@ -34,6 +32,26 @@ function OcrSettings() {
       setValue(saved || defaultOcrModel);
     }).catch(() => setError("Could not load the OCR model. Reopen Settings to retry."));
   }, []);
+
+  useEffect(() => {
+    if (!open || !hasKey) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoading(true);
+    setNotice("");
+    void SecureStore.getItemAsync(secret).then(async key => {
+      if (!key || signal.aborted) return;
+      const ids = await listOcrModels(key, signal);
+      if (signal.aborted) return;
+      setModels(ids);
+      if (!ids.length) setNotice("No matching models found. Try a custom ID.");
+    }).catch(error => {
+      if (!signal.aborted) setNotice(error instanceof ChatError ? error.message : "Could not refresh models. Check your connection.");
+    }).finally(() => {
+      if (!signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [open, hasKey, refresh]);
 
   async function save(next: string) {
     if (!/^[a-zA-Z0-9._:-]+$/.test(next) || /^sk-/i.test(next)) {
@@ -54,34 +72,40 @@ function OcrSettings() {
   }
 
   const disabled = saving || current === undefined;
-  const selected = presets.find(([id]) => id === current);
+  const choices = [...new Set([current ?? defaultOcrModel, ...models, defaultOcrModel])];
   return <View style={ui.stack}>
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} disabled={disabled}
       style={[ui.row, { minHeight: 52 }]} onPress={() => {
         setOpen(!open);
-        setCustom(!selected);
-        setValue(selected ? "" : current ?? "");
+        setCustom(false);
+        setValue("");
         setError("");
       }}>
       <Ionicons name="scan-outline" size={24} color={color.green} />
       <View style={ui.fill}>
         <Text style={ui.label}>Scratch OCR model</Text>
-        <Text style={{ color: color.green, fontSize: 17, fontWeight: "600" }}>{selected?.[1] ?? current ?? "Loading..."}</Text>
+        <Text style={{ color: color.green, fontSize: 17, fontWeight: "600" }}>{current ?? "Loading..."}</Text>
       </View>
       <Ionicons name={open ? "chevron-up" : "chevron-down"} size={20} color={color.green} />
     </Pressable>
     {open && <View style={ui.stack}>
+      {hasKey ? <View style={ui.between}>
+        <Text style={[ui.muted, ui.fill]}>{loading ? "Checking OpenAI models..." : "Suggested models for your key"}</Text>
+        {loading ? <ActivityIndicator color={color.green} /> :
+          <Button label="Refresh" variant="secondary" onPress={() => setRefresh(n => n + 1)} />}
+      </View> : <Text style={ui.muted}>Add your OpenAI key below to load available models.</Text>}
+      {!!notice && <Text style={ui.muted}>{notice}</Text>}
       <View accessibilityRole="radiogroup">
-        {[...presets, ["", "Custom model"]].map(([id, label]) => {
+        {[...choices, ""].map(id => {
           const checked = custom ? !id : current === id;
-          return <Pressable key={label} accessibilityRole="radio" accessibilityState={{ checked }}
+          return <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked }}
             disabled={saving} onPress={() => {
               if (id) void save(id);
               else setCustom(true);
             }} style={[ui.row, { minHeight: 48, paddingHorizontal: 10, borderRadius: 10,
               backgroundColor: checked ? color.mint : "transparent" }]}>
             <Ionicons name={checked ? "radio-button-on" : "radio-button-off"} size={20} color={color.green} />
-            <Text style={[ui.label, ui.fill]}>{label}</Text>
+            <Text style={[ui.label, ui.fill]}>{id || "Custom model"}</Text>
             {id === defaultOcrModel && <Text style={ui.muted}>Default</Text>}
           </Pressable>;
         })}
@@ -91,13 +115,14 @@ function OcrSettings() {
           autoCorrect={false} autoComplete="off" maxLength={200} placeholder={defaultOcrModel} />
         <Button label="Save model" disabled={disabled || !value.trim()} onPress={() => void save(value.trim())} />
       </>}
-      <Text style={ui.muted}>For handwriting and receipts. Models need image input and structured outputs. Cost and availability vary.</Text>
+      <Text style={ui.muted}>Suggestions use model names. Your saved model and the default stay visible even if unavailable. Costs vary.</Text>
     </View>}
     {!!error && <Text style={ui.error}>{error}</Text>}
   </View>;
 }
 
 export function Settings() {
+  const [keyRevision, setKeyRevision] = useState(0);
   const [manage, setManage] = useState(false);
   const [key, setKey] = useState("");
   const [saved, setSaved] = useState<boolean>();
@@ -120,6 +145,7 @@ export function Settings() {
       else await SecureStore.setItemAsync(secret, key.trim());
       setKey("");
       setSaved(!remove);
+      setKeyRevision(n => n + 1);
       setManage(false);
       Keyboard.dismiss();
     } catch { setError("Couldn’t update secure storage. Try again."); }
@@ -128,7 +154,7 @@ export function Settings() {
 
   return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 14, gap: 14 }}>
     <View style={ui.section}>
-      <OcrSettings />
+      <OcrSettings key={keyRevision} hasKey={saved} />
       <View style={ui.divider} />
       <Pressable style={[ui.row, { minHeight: 48 }]} accessibilityRole="button"
         accessibilityState={{ expanded: manage }} disabled={busy || saved === undefined}
