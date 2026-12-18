@@ -25,8 +25,9 @@ export function Settings() {
   async function connect() {
     setBusy(true);
     setError("");
-    try { await signIn(); }
-    catch { setError("Could not sign in to Kestrel. Check your connection and try again."); }
+    try { if (signedIn) await signOut(); else await signIn(); }
+    catch { setError(signedIn ? "Could not complete sign-out. Check your connection and try again." :
+      "Could not sign in to Kestrel. Check your connection and try again."); }
     finally { setBusy(false); }
   }
 
@@ -44,10 +45,10 @@ export function Settings() {
       {ocrError && <Text style={ui.error}>Could not save your OCR model. Try again.</Text>}
       <View style={ui.divider} />
       <Text style={ui.label}>Kestrel</Text>
-      <Text style={ui.muted}>{signedIn ? "Signed in for chat and Scratch. Sessions last 15 minutes." :
-        "Sign in through your browser to use chat and Scratch for 15 minutes."}</Text>
+      <Text style={ui.muted}>{signedIn ? "Signed in for chat and Scratch. Sign out to revoke access on this device." :
+        "Sign in through your browser to use chat and Scratch on this device."}</Text>
       {error && <Text style={ui.error}>{error}</Text>}
-      {signedIn ? <Button label="Sign out" variant="secondary" onPress={signOut} /> :
+      {signedIn ? <Button label="Sign out" variant="secondary" disabled={busy} onPress={() => void connect()} /> :
         <Button label={busy ? "Signing in..." : "Sign in to Kestrel"} disabled={busy} onPress={() => void connect()} />}
     </View>
     <DeviceSettings />

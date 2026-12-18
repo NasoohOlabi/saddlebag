@@ -4,9 +4,17 @@ const origin = "https://kestrel-667f9182.up.railway.app";
 export const responsesUrl = origin + "/v1/responses";
 const grant = z.object({
   access_token: z.string().regex(/^[A-Za-z0-9._-]+$/),
-  expires_in: z.number().int().min(10).max(900),
+  expires_in: z.number().int().min(10).max(900).optional(),
   token_type: z.literal("Bearer"),
 });
+
+type Vault = { read(): string | null; write(token: string): void };
+let vault: Vault;
+export function restoreSession(storage: Vault) {
+  vault = storage;
+  const token = storage.read();
+  session = token ? { token, expires: Infinity } : undefined;
+}
 
 let session: { token: string; expires: number } | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -18,14 +26,32 @@ export function subscribe(listener: () => void) {
 export function accessToken() {
   return session && session.expires > Date.now() ? session.token : undefined;
 }
-export function signOut() {
+async function revoke(token: string, request: typeof fetch) {
+  const response = await request(origin + "/oauth/revoke", {
+    method: "POST", headers: { Authorization: "Bearer " + token },
+  });
+  if (response.status !== 204 && response.status !== 401) throw new Error("Revocation failed");
+}
+
+export async function signOut(request = fetch) {
+  const current = session;
+  if (!current) return;
+  if (current.expires === Infinity) await revoke(current.token, request);
+  if (current === session) clearSession();
+}
+
+function clearSession() {
+  const permanent = session?.expires === Infinity;
   clearTimeout(timer);
   session = undefined;
-  listeners.forEach(fn => fn());
+  try { if (permanent) vault.write(""); }
+  finally { listeners.forEach(fn => fn()); }
 }
 export function rejectSession(token: string) {
-  if (session?.token === token) signOut();
-  return "Session expired. Sign in to Kestrel again in Settings.";
+  if (session?.token === token) {
+    try { clearSession(); } catch { return "Could not clear the revoked session. Sign in again in Settings."; }
+  }
+  return "Session no longer valid. Sign in to Kestrel again in Settings.";
 }
 
 export async function authorize(dev: boolean, state: string, verifier: string, challenge: string,
@@ -51,10 +77,18 @@ export async function authorize(dev: boolean, state: string, verifier: string, c
   });
   if (!response.ok) throw new Error("Sign-in failed");
   const result = grant.parse(await response.json());
-  const expires = start + result.expires_in * 1000 - 5000;
+  // Older deployments issue short-lived tokens. Never persist those.
+  const expires = result.expires_in ? start + result.expires_in * 1000 - 5000 : Infinity;
+  if (expires === Infinity) {
+    try { vault.write(result.access_token); }
+    catch (error) {
+      await revoke(result.access_token, request).catch(() => {});
+      throw error;
+    }
+  }
   if (expires <= Date.now()) throw new Error("Expired token");
   clearTimeout(timer);
   session = { token: result.access_token, expires };
-  timer = setTimeout(signOut, expires - Date.now());
+  if (expires !== Infinity) timer = setTimeout(clearSession, expires - Date.now());
   listeners.forEach(fn => fn());
 }

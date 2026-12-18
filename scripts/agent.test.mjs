@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ask, ChatError, reviewMessage } from "../src/agent.ts";
 import { ocrModels, selectedOcr, parseScratch } from "../src/scratch-ai.ts";
-import { accessToken, authorize, signOut } from "../src/kestrel.ts";
+import { accessToken, authorize, restoreSession, signOut } from "../src/kestrel.ts";
 
 test("Kestrel rejects wrong callbacks before exchanging a code", async () => {
   const code = "c".repeat(43);
@@ -21,7 +21,7 @@ test("Kestrel rejects wrong callbacks before exchanging a code", async () => {
 });
 
 test("Kestrel keeps PKCE verifier out of browser and clears rejected sessions", async t => {
-  t.after(signOut);
+  t.after(() => signOut());
   const code = "c".repeat(43);
   for (const dev of [true, false]) {
     const redirect = dev ? "app.saddlebag.dev:/oauth2redirect" : "app.saddlebag:/oauth2redirect";
@@ -52,7 +52,7 @@ test("Kestrel keeps PKCE verifier out of browser and clears rejected sessions", 
 
 test("Kestrel cancels cleanly and expires the in-memory token before its deadline", async t => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
-  t.after(signOut);
+  t.after(() => signOut());
   const exchange = async () => Response.json({ access_token: "temporary", expires_in: 900, token_type: "Bearer" });
   await authorize(false, "state", "secret", "challenge", async () => undefined, exchange);
   assert.equal(accessToken(), undefined);
@@ -61,6 +61,36 @@ test("Kestrel cancels cleanly and expires the in-memory token before its deadlin
   assert.equal(accessToken(), "temporary");
   t.mock.timers.tick(900_000);
   assert.equal(accessToken(), undefined);
+});
+
+test("permanent Kestrel sessions survive restart and require confirmed revocation", async () => {
+  let saved = "";
+  const vault = { read: () => saved, write: token => { saved = token; } };
+  restoreSession(vault);
+  const login = () => authorize(false, "state", "secret", "challenge",
+    async (_, uri) => uri + "?state=state&code=" + "a".repeat(43),
+    async () => Response.json({ access_token: "persistent", token_type: "Bearer" }));
+  await login();
+  assert.equal(saved, "persistent");
+  restoreSession(vault);
+  assert.equal(accessToken(), "persistent");
+  await assert.rejects(signOut(async () => new Response(null, { status: 503 })));
+  assert.equal(saved, "persistent");
+  await signOut(async (url, options) => {
+    assert.equal(url, "https://kestrel-667f9182.up.railway.app/oauth/revoke");
+    assert.equal(options.method, "POST");
+    assert.equal(options.headers.Authorization, "Bearer persistent");
+    assert.equal(saved, "persistent");
+    return new Response(null, { status: 204 });
+  });
+  assert.equal(saved, "");
+  assert.equal(accessToken(), undefined);
+  await login();
+  const denied = async () => new Response(null, { status: 401 });
+  await assert.rejects(ask("stale", history, [], new AbortController().signal, denied));
+  assert.equal(saved, "persistent");
+  await assert.rejects(ask(accessToken(), history, [], new AbortController().signal, denied));
+  assert.equal(saved, "");
 });
 
 test("Scratch OCR only offers Luna and Terra and ignores legacy overrides", () => {

@@ -39,7 +39,7 @@ The phone runs the tool loop. It can look up balances, monthly cash flow, transa
 
 The last 40 chat messages are kept in local SQLite. **Clear chat** removes that history. Each request sends up to 12 recent messages and any requested tool results through Kestrel to OpenAI with `store: false`. Transaction searches return up to 30 matches. Notes and archived sheets are excluded from lookups. Chat and sign-in details are excluded from JSON exports.
 
-Kestrel keeps the OpenAI key on the server. Saddlebag holds a 15-minute token in memory. Sign out in Settings to clear it, or sign in again after expiry or app restart. On launch, Saddlebag deletes the old local OpenAI key from SecureStore. This does not revoke the key at OpenAI.
+Kestrel keeps the OpenAI key on the server. Saddlebag stores a revocable session in Android Keystore-backed SecureStore across launches. Sign out while online to revoke this installation and erase its token. If Kestrel rejects a session, sign in again. Older servers issue temporary tokens that stay in memory only. On launch, Saddlebag deletes the old local OpenAI key from SecureStore. This does not revoke the key at OpenAI.
 
 Android uses browser OAuth with PKCE. The stable client `saddlebag` returns to `app.saddlebag:/oauth2redirect`. The Dev client `saddlebag-dev` returns to `app.saddlebag.dev:/oauth2redirect`. Register both in the CLIENTS variable on Kestrel. Rebuild Android after changing callback schemes.
 
