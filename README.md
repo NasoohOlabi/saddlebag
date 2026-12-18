@@ -19,7 +19,7 @@ Tap **Scratch** beside chat on any main tab. Write on the pad with a pen or fing
 
 Under **More → Settings → Scratch OCR model**, tap **GPT-6 Luna** (default) or **GPT-6.1 Terra**. The choice saves immediately on this phone and applies to handwriting and receipts. Scratch never switches automatically. Chat and text-only drafts are unchanged.
 
-**Parse with AI** asks before sending the selected note, its capture date and time, handwriting and image directly to OpenAI. API charges apply. Edit the transcription directly and tap **Save changes** or Back. Editing clears the proposed transaction. **Draft from transcription** sends only the corrected text and capture timestamp to OpenAI. **Parse with AI** replaces the transcription from the original inputs. Changes to a posted note leave the ledger untouched. Missing dates default to the capture date. Fill in missing details and check the amount, currency and date before saving. A note can post one transaction. Deleting a note leaves posted entries intact.
+**Parse with AI** asks before sending the selected note, its capture date and time, handwriting and image through Kestrel to OpenAI. API charges apply. Edit the transcription directly and tap **Save changes** or Back. Editing clears the proposed transaction. **Draft from transcription** sends only the corrected text and capture timestamp through Kestrel to OpenAI. **Parse with AI** replaces the transcription from the original inputs. Changes to a posted note leave the ledger untouched. Missing dates default to the capture date. Fill in missing details and check the amount, currency and date before saving. A note can post one transaction. Deleting a note leaves posted entries intact.
 
 ## Recurring payments
 
@@ -33,13 +33,15 @@ Select an account from previous transactions and cash counts, or choose **+ New 
 
 ## Optional OpenAI assistant
 
-Tap the floating chat button above the navigation bar on any main tab. Back returns to the same tab and scroll position. Open the gear in chat or **More → Settings** to enter, replace or remove your OpenAI API key. Saving it is local. The assistant connects directly to the OpenAI Responses API using GPT-5.4 mini when you send a message. API charges apply. The ledger works without a key or internet connection.
+Tap the floating chat button above the navigation bar on any main tab. Back returns to the same tab and scroll position. Open the gear in chat or **More → Settings** and choose **Sign in to Kestrel**. Complete sign-in in your browser and return to Saddlebag. Chat uses GPT-5.4 mini through Kestrel. API charges apply. The ledger works offline without signing in.
 
 The phone runs the tool loop. It can look up balances, monthly cash flow, transactions, gold, pending income and the latest saved exchange rate. It can draft one new entry at a time. Review it in the editor and tap **Save entry** to write it. Saving or explicitly discarding a draft adds a confirmation to recent chat so the assistant can acknowledge the outcome. The confirmation contains no entry details. Leaving the assistant discards unsaved drafts.
 
-The last 40 chat messages are kept in local SQLite. **Clear chat** removes that history. Each request sends up to 12 recent messages and any requested tool results to OpenAI with `store: false`. Transaction searches return up to 30 matches. Notes and archived sheets are excluded from lookups. Chat and keys are excluded from JSON exports.
+The last 40 chat messages are kept in local SQLite. **Clear chat** removes that history. Each request sends up to 12 recent messages and any requested tool results through Kestrel to OpenAI with `store: false`. Transaction searches return up to 30 matches. Notes and archived sheets are excluded from lookups. Chat and sign-in details are excluded from JSON exports.
 
-Expo SecureStore encrypts the key using Android Keystore. The app needs the plaintext key at runtime. Use a dedicated restricted key on a trusted personal device. [OpenAI recommends server-side keys](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety) for distributed apps. Removing a key locally does not revoke it at OpenAI.
+Kestrel keeps the OpenAI key on the server. Saddlebag holds a 15-minute token in memory. Sign out in Settings to clear it, or sign in again after expiry or app restart. On launch, Saddlebag deletes the old local OpenAI key from SecureStore. This does not revoke the key at OpenAI.
+
+Android uses browser OAuth with PKCE. The stable client `saddlebag` returns to `app.saddlebag:/oauth2redirect`. The Dev client `saddlebag-dev` returns to `app.saddlebag.dev:/oauth2redirect`. Register both in the CLIENTS variable on Kestrel. Rebuild Android after changing callback schemes.
 
 ## Back up or move a ledger
 

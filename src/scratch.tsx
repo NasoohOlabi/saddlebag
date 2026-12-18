@@ -6,8 +6,7 @@ import { getDocumentAsync } from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { randomUUID } from "expo-crypto";
-import { getItemAsync } from "expo-secure-store";
-import { secret } from "./assistant.tsx";
+import { accessToken } from "./kestrel.ts";
 import { ChatError } from "./agent.ts";
 import { Editor } from "./editor.tsx";
 import { today } from "./format.ts";
@@ -116,8 +115,8 @@ export function Scratch({ close, records, reload, initial }: {
   async function parse(fromTranscript = false) {
     active.current = new AbortController();
     await save();
-    const key = await getItemAsync(secret);
-    if (!key) throw new ChatError("Add your OpenAI key in More → Settings first.");
+    const token = accessToken();
+    if (!token) throw new ChatError("Sign in to Kestrel in More > Settings first.");
     const images: string[] = [];
     if (!fromTranscript && note.photo) images.push("data:image/jpeg;base64," + await new File(Paths.document, note.photo).base64());
     if (!fromTranscript && note.strokes.length && svg.current) {
@@ -127,7 +126,7 @@ export function Scratch({ close, records, reload, initial }: {
     if (active.current.signal.aborted) return;
     const input = fromTranscript ? { created: note.created, text: note.transcript! } : note;
     const ocrModel = images.length ? await Storage.getItem(ocrModelKey) : null;
-    const result = await parseScratch(key, input, images, active.current.signal, { ocrModel });
+    const result = await parseScratch(token, input, images, active.current.signal, { ocrModel });
     if (active.current.signal.aborted) return;
     const next = fromTranscript
       ? { ...note, draft: result.draft }
@@ -199,7 +198,7 @@ export function Scratch({ close, records, reload, initial }: {
           {!note.photo && <Button label="Add image" variant="secondary" disabled={busy} onPress={() => void run(attach)} />}
           {item && dirty && <Button label="Save changes" disabled={busy} onPress={() => void run(save)} />}
           <Button label={busy ? "Working…" : "Parse with AI"} disabled={busy || !(note.text.trim() || note.photo || note.strokes.length)} onPress={() =>
-            Alert.alert(note.transcript !== undefined ? "Replace transcription and draft?" : "Send this note to OpenAI?", "OpenAI will receive the quick note, capture time, handwriting and attached image. API charges apply.", [
+            Alert.alert(note.transcript !== undefined ? "Replace transcription and draft?" : "Send this note to OpenAI?", "Kestrel will forward to OpenAI the quick note, capture time, handwriting and attached image. API charges apply.", [
               { text: "Cancel" }, { text: "Send", onPress: () => void run(() => parse()) },
             ])} />
           {busy && active.current && <Button label="Stop" variant="secondary" onPress={() => active.current?.abort()} />}
@@ -215,7 +214,7 @@ export function Scratch({ close, records, reload, initial }: {
           {posted && dirty && <Button label="Save changes" disabled={busy} onPress={() => void run(save)} />}
           {!posted && !note.draft && <Button label="Draft from transcription"
             disabled={busy || !note.transcript.trim()} onPress={() =>
-              Alert.alert("Send transcription to OpenAI?", "Only the transcription and capture time will be sent. API charges apply.", [
+              Alert.alert("Send transcription to OpenAI?", "Kestrel will send only the transcription and capture time to OpenAI. API charges apply.", [
                 { text: "Cancel" }, { text: "Send", onPress: () => void run(() => parse(true)) },
               ])} />}
         </>}

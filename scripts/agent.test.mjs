@@ -2,6 +2,66 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ask, ChatError, reviewMessage } from "../src/agent.ts";
 import { ocrModels, selectedOcr, parseScratch } from "../src/scratch-ai.ts";
+import { accessToken, authorize, signOut } from "../src/kestrel.ts";
+
+test("Kestrel rejects wrong callbacks before exchanging a code", async () => {
+  const code = "c".repeat(43);
+  let exchanges = 0;
+  for (const callback of [
+    "app.saddlebag.dev:/oauth2redirect?state=ok",
+    "app.saddlebag:/oauth2redirect?state=bad",
+    "app.saddlebag:/oauth2redirect?state=ok&state=bad",
+    "app.saddlebag:/oauth2redirect?state=ok&code=duplicate",
+    "app.saddlebag:/oauth2redirect?state=ok&error=denied",
+  ]) {
+    await assert.rejects(authorize(false, "ok", "secret", "challenge",
+      async () => callback + "&code=" + code, async () => { exchanges++; }), /Invalid callback/);
+  }
+  assert.equal(exchanges, 0);
+});
+
+test("Kestrel keeps PKCE verifier out of browser and clears rejected sessions", async t => {
+  t.after(signOut);
+  const code = "c".repeat(43);
+  for (const dev of [true, false]) {
+    const redirect = dev ? "app.saddlebag.dev:/oauth2redirect" : "app.saddlebag:/oauth2redirect";
+    await authorize(dev, "state", "secret", "challenge", async (url, uri) => {
+      assert.equal(uri, redirect);
+      assert.doesNotMatch(url, /secret/);
+      const { searchParams } = new URL(url);
+      assert.equal(searchParams.get("code_challenge_method"), "S256");
+      assert.equal(searchParams.get("code_challenge"), "challenge");
+      assert.equal(searchParams.get("client_id"), dev ? "saddlebag-dev" : "saddlebag");
+      return uri + "?state=state&code=" + code;
+    }, async (url, options) => {
+      assert.equal(url, "https://kestrel-667f9182.up.railway.app/oauth/token");
+      const data = new URLSearchParams(options.body);
+      assert.equal(data.get("code_verifier"), "secret");
+      assert.equal(data.get("redirect_uri"), redirect);
+      assert.equal(data.get("code"), code);
+      return Response.json({ access_token: "test-token", expires_in: 900, token_type: "Bearer" });
+    });
+    assert.equal(accessToken(), "test-token");
+    const request = async () => new Response(null, { status: 401 });
+    const signal = new AbortController().signal;
+    await assert.rejects(dev ? parseScratch(accessToken(), { text: "test", created: "today" }, [], signal, { request })
+      : ask(accessToken(), history, [], signal, request), /Sign in to Kestrel/);
+    assert.equal(accessToken(), undefined);
+  }
+});
+
+test("Kestrel cancels cleanly and expires the in-memory token before its deadline", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  t.after(signOut);
+  const exchange = async () => Response.json({ access_token: "temporary", expires_in: 900, token_type: "Bearer" });
+  await authorize(false, "state", "secret", "challenge", async () => undefined, exchange);
+  assert.equal(accessToken(), undefined);
+  await authorize(false, "state", "secret", "challenge",
+    async (_, uri) => uri + "?state=state&code=" + "a".repeat(43), exchange);
+  assert.equal(accessToken(), "temporary");
+  t.mock.timers.tick(900_000);
+  assert.equal(accessToken(), undefined);
+});
 
 test("Scratch OCR only offers Luna and Terra and ignores legacy overrides", () => {
   assert.deepEqual(ocrModels, ["gpt-6-luna", "gpt-6.1-terra"]);
@@ -16,7 +76,9 @@ test("Scratch sends only the selected inputs and leaves missing account and curr
   const images = ["data:image/jpeg;base64,abc", "data:image/png;base64,xyz"];
   const reply = transaction => result({ type: "message", content: [{ type: "output_text",
     text: JSON.stringify({ transcript: "Lunch 12", transaction }) }] });
-  const parsed = await parseScratch("dummy", note, images, new AbortController().signal, { request: async (_, options) => {
+  const parsed = await parseScratch("dummy", note, images, new AbortController().signal, { request: async (url, options) => {
+    assert.equal(url, "https://kestrel-667f9182.up.railway.app/v1/responses");
+    assert.equal(options.headers.Authorization, "Bearer dummy");
     const body = JSON.parse(options.body);
     assert.equal(body.store, false);
     assert.equal(body.tools, undefined);
@@ -53,7 +115,7 @@ const run = request => ask("dummy-key", history, records, new AbortController().
 test("only sends requested data, with stateless tool output and normalized amounts", async () => {
   let round = 0;
   const answer = await run(async (url, opts) => {
-    assert.equal(url, "https://api.openai.com/v1/responses");
+    assert.equal(url, "https://kestrel-667f9182.up.railway.app/v1/responses");
     assert.equal(opts.headers.Authorization, "Bearer dummy-key");
     assert.doesNotMatch(opts.body, /dummy-key|private-id|private-note|Lunch|Pocket/);
     const body = JSON.parse(opts.body);

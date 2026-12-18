@@ -1,4 +1,5 @@
-import * as SecureStore from "expo-secure-store";
+import { accessToken, signOut } from "./kestrel.ts";
+import { signIn, useSignedIn } from "./sign-in.ts";
 import Storage from "expo-sqlite/kv-store";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -9,40 +10,23 @@ import { ocrModelKey, ocrModels, selectedOcr } from "./scratch-ai.ts";
 import { Editor } from "./editor.tsx";
 import { DeviceSettings } from "./device.tsx";
 import type { Entry, EntryRecord } from "./ledger.ts";
-import { Button, Choices, color, Field, ui } from "./ui.tsx";
+import { Button, Choices, color, ui } from "./ui.tsx";
 
-export const secret = "saddlebag.openai";
 const history = "assistant.history";
-const privacy = "When you send a message, OpenAI receives recent chat and requested ledger details. API charges apply.";
+const privacy = "When you send a message, Kestrel forwards recent chat and requested ledger details to OpenAI. API charges apply.";
 
 export function Settings() {
   const [ocr, setOcr] = useState(() => selectedOcr(Storage.getItemSync(ocrModelKey)));
   const [ocrError, setOcrError] = useState(false);
-  const [manage, setManage] = useState(false);
-  const [key, setKey] = useState("");
-  const [saved, setSaved] = useState<boolean>();
+  const signedIn = useSignedIn();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => {
-    void SecureStore.getItemAsync(secret).then(value => setSaved(!!value))
-      .catch(() => { setSaved(false); setError("Couldn’t read secure storage. Try saving a new key."); });
-  }, []);
 
-  async function change(remove: boolean) {
-    if (!remove && !/^sk-[A-Za-z0-9_-]{16,}$/.test(key.trim())) {
-      setError("Enter an OpenAI API key starting with sk-.");
-      return;
-    }
+  async function connect() {
     setBusy(true);
     setError("");
-    try {
-      if (remove) await SecureStore.deleteItemAsync(secret);
-      else await SecureStore.setItemAsync(secret, key.trim());
-      setKey("");
-      setSaved(!remove);
-      setManage(false);
-      Keyboard.dismiss();
-    } catch { setError("Couldn’t update secure storage. Try again."); }
+    try { await signIn(); }
+    catch { setError("Could not sign in to Kestrel. Check your connection and try again."); }
     finally { setBusy(false); }
   }
 
@@ -59,30 +43,12 @@ export function Settings() {
         }} />
       {ocrError && <Text style={ui.error}>Could not save your OCR model. Try again.</Text>}
       <View style={ui.divider} />
-      <Pressable style={[ui.row, { minHeight: 48 }]} accessibilityRole="button"
-        accessibilityState={{ expanded: manage }} disabled={busy || saved === undefined}
-        onPress={() => { setManage(!manage); setKey(""); setError(""); }}>
-        <Ionicons name="key-outline" size={23} color={color.green} />
-        <View style={ui.fill}>
-          <Text style={ui.label}>OpenAI API key</Text>
-          <Text style={ui.muted}>{saved === undefined ? "Checking..." : saved ? "Saved on this phone" : "Add a key for Scratch and chat"}</Text>
-        </View>
-        <Ionicons name={manage ? "chevron-up" : "chevron-down"} size={20} color={color.muted} />
-      </Pressable>
-      {manage && <>
-      <Text style={ui.muted}>Your key is encrypted on this device and excluded from ledger backups. Use a dedicated, restricted key.</Text>
-      <Field label="OpenAI API key" placeholder={saved ? "Enter a replacement key" : "sk-…"}
-        secureTextEntry autoCorrect={false} autoComplete="off" importantForAutofill="no"
-        editable={!busy} value={key} onChangeText={setKey} maxLength={1024} />
+      <Text style={ui.label}>Kestrel</Text>
+      <Text style={ui.muted}>{signedIn ? "Signed in for chat and Scratch. Sessions last 15 minutes." :
+        "Sign in through your browser to use chat and Scratch for 15 minutes."}</Text>
       {error && <Text style={ui.error}>{error}</Text>}
-      <View style={ui.wrap}>
-        <Button label={saved ? "Replace key" : "Save key"} disabled={busy || saved === undefined || !key.trim()} onPress={() => void change(false)} />
-        {saved && <Button label="Remove key" disabled={busy} variant="danger" onPress={() =>
-          Alert.alert("Remove key?", "Chat history stays on this phone.", [
-            { text: "Cancel" }, { text: "Remove", onPress: () => void change(true) },
-          ])} />}
-      </View>
-      </>}
+      {signedIn ? <Button label="Sign out" variant="secondary" onPress={signOut} /> :
+        <Button label={busy ? "Signing in..." : "Sign in to Kestrel"} disabled={busy} onPress={() => void connect()} />}
     </View>
     <DeviceSettings />
     <Text style={[ui.muted, { paddingHorizontal: 6 }]}>Chat uses {model}. {privacy}</Text>
@@ -99,7 +65,7 @@ export function Assistant({ records, settings, save, back }: {
   records: EntryRecord[]; settings: () => void; save: (value: Entry) => Promise<void>; back: () => void;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
-  const [ready, setReady] = useState<boolean>();
+  const ready = useSignedIn();
   const [text, setText] = useState("");
   const [draft, setDraft] = useState<Entry>();
   const [review, setReview] = useState(false);
@@ -111,10 +77,9 @@ export function Assistant({ records, settings, save, back }: {
   const [focused, setFocused] = useState(false);
 
   useEffect(() => {
-    void Promise.all([SecureStore.getItemAsync(secret), Storage.getItem(history)]).then(([key, data]) => {
+    void Storage.getItem(history).then(data => {
       if (data) setMessages(JSON.parse(data));
-      setReady(!!key);
-    }).catch(() => setError("Couldn’t load chat or secure storage. Reopen the assistant."));
+    }).catch(() => setError("Couldn’t load chat history. Reopen the assistant."));
     return () => active.current?.abort();
   }, []);
 
@@ -131,7 +96,7 @@ export function Assistant({ records, settings, save, back }: {
     const prompt = text.trim();
     if (!ready || !prompt || draft || active.current) return;
     if (/sk-[A-Za-z0-9_-]{16,}/.test(prompt)) {
-      setError("Enter API keys in Settings only.");
+      setError("Never share API keys in chat.");
       return;
     }
     const controller = new AbortController();
@@ -143,9 +108,9 @@ export function Assistant({ records, settings, save, back }: {
     setMessages(next);
     setText("");
     try {
-      const key = await SecureStore.getItemAsync(secret);
-      if (!key) throw new ChatError("Add your key in Settings.");
-      const result = await ask(key, next, records, controller.signal);
+      const token = accessToken();
+      if (!token) throw new ChatError("Sign in to Kestrel in Settings.");
+      const result = await ask(token, next, records, controller.signal);
       if (controller.signal.aborted) return;
       remember([...next, { role: "assistant", content: result.content }]);
       setDraft(result.draft);
@@ -185,12 +150,12 @@ export function Assistant({ records, settings, save, back }: {
       {!messages.length && <View style={chat.welcome}>
         <View style={chat.emblem}><Ionicons name="chatbubble-ellipses" size={24} color={color.green} /></View>
         <Text style={chat.headline}>How can I help?</Text>
-        <Text style={chat.intro}>{ready === false ? "Connect your OpenAI key to ask about spending, balances and gold." :
+        <Text style={chat.intro}>{ready === false ? "Sign in to Kestrel to ask about spending, balances and gold." :
           "Explore your finances or draft a new entry."}</Text>
         {ready === false ? <Pressable accessibilityRole="button" onPress={settings} style={chat.primary}>
           <Ionicons name="key-outline" size={19} color={color.paper} />
-          <Text style={chat.action}>Add API key in Settings</Text>
-        </Pressable> : ready ? <View style={chat.prompts}>
+          <Text style={chat.action}>Sign in via Settings</Text>
+        </Pressable> : <View style={chat.prompts}>
           {prompts.map(([icon, question]) => <Pressable key={question} accessibilityRole="button"
             onPress={() => { setText(question); input.current?.focus(); }}
             style={({ pressed }) => [chat.prompt, pressed && { backgroundColor: color.line }]}>
@@ -198,7 +163,7 @@ export function Assistant({ records, settings, save, back }: {
             <Text style={[chat.question, ui.fill]}>{question}</Text>
             <Ionicons name="chevron-forward" size={18} color={color.muted} />
           </Pressable>)}
-        </View> : !error && <ActivityIndicator color={color.green} />}
+        </View>}
       </View>}
       {messages.map((m, i) => m.role === "user" ?
         <View key={i} style={chat.bubble}><Text selectable style={[chat.message, { color: color.paper }]}>{m.content}</Text></View> :
@@ -224,7 +189,7 @@ export function Assistant({ records, settings, save, back }: {
       {!!error && <Text accessibilityLiveRegion="polite" style={chat.error}>{error}</Text>}
       <View style={[chat.composer, focused && { borderColor: color.green }]}>
         <TextInput ref={input} accessibilityLabel="Message" value={text} onChangeText={setText} maxLength={2000}
-          placeholder={ready === false ? "Add a key to start chatting" : draft ? "Review or discard your draft" : "Ask Saddlebag…"}
+          placeholder={ready === false ? "Sign in via the settings gear" : draft ? "Review or discard your draft" : "Ask Saddlebag…"}
           placeholderTextColor={color.muted} selectionColor={color.mint} cursorColor={color.green} editable={ready === true && !busy && !draft}
           onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={chat.input}
           multiline submitBehavior="submit" returnKeyType="send" onSubmitEditing={() => void send()} />
@@ -234,7 +199,7 @@ export function Assistant({ records, settings, save, back }: {
           <Ionicons name={busy ? "stop" : "arrow-up"} size={busy ? 18 : 24} color={canSend || busy ? color.paper : color.green} />
         </Pressable>
       </View>
-      <Text style={chat.notice}>OpenAI receives recent chat and requested ledger details. API charges apply.</Text>
+      <Text style={chat.notice}>Kestrel forwards recent chat and requested ledger details to OpenAI. API charges apply.</Text>
     </View>
     {review && draft && <Editor records={records} request={{ kind: draft.kind, draft }} saving={busy} close={() => setReview(false)}
       remove={() => {}} save={async value => {
