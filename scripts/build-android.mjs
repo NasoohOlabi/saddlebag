@@ -7,6 +7,8 @@ const args = windows ? ["/d", "/c", ".\\gradlew.bat"] : [];
 args.push(":app:assembleRelease", "--console=plain");
 if (process.argv.includes("--arm64")) args.push("-PreactNativeArchitectures=arm64-v8a");
 
+if (!process.env.CI) args.push("--build-cache");
+
 const result = spawnSync(gradle, args, {
   cwd: fileURLToPath(new URL("../android/", import.meta.url)),
   stdio: "inherit",
