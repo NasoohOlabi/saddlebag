@@ -60,6 +60,8 @@ npm run build:android -- --arm64
 
 The APK is at `android/app/build/outputs/apk/release/app-release.apk`. The JavaScript bundle is embedded, and Expo's debug signing configuration supports sideloading. Omit `--arm64` to build for the other default Android architectures too.
 
+For repeated TypeScript edits, run `npm run typecheck -- --watch` once and wait for the error count after each save. Stop it with Ctrl+C before the final `npm run typecheck` so only one compiler writes the cache. One-off checks reuse `node_modules/.cache/saddlebag.tsbuildinfo` until you reinstall with `npm ci`.
+
 ## Install over Wi-Fi
 
 Connect the phone and PC to the same Wi-Fi. On Android 11 or later, open **Developer options → Wireless debugging → Pair device with pairing code**. Use the IP and port in that dialog for pairing. If automatic discovery does not connect afterward, use the IP and port on the main Wireless debugging screen for `adb connect`.
