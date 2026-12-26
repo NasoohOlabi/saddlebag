@@ -33,16 +33,20 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Validate release and test
+      - name: Prepare Android SDK while validating the release
+        shell: bash
         run: |
           version=$(node -p "require('./app.json').expo.version")
           [[ "$RELEASE_TAG" == "v$version" ]]
+
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1" &
+          sdk_pid=$!
           npm ci --include=dev
           npm run typecheck
           npm test
+          wait "$sdk_pid"
       - name: Build ARM64 APK
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
           npm run build:android -- --arm64
       - name: Sign and verify
         env:
