@@ -11,7 +11,7 @@
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/saddlebag.tsbuildinfo",
     "test": "node --test scripts/ledger.test.mjs scripts/agent.test.mjs scripts/archives.test.mjs",
     "build:android": "expo prebuild --platform android --no-install && node scripts/build-android.mjs"
   },
