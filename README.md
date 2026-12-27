@@ -58,6 +58,8 @@ npm run typecheck
 npm run build:android -- --arm64
 ```
 
+On a memory-constrained machine, run `npm run build:android -- --arm64 --low-memory`. This limits Gradle and Metro to one worker each and may take longer. Build Dev and stable one at a time because they share the generated Android directory.
+
 The APK is at `android/app/build/outputs/apk/release/app-release.apk`. The JavaScript bundle is embedded, and Expo's debug signing configuration supports sideloading. Omit `--arm64` to build for the other default Android architectures too.
 
 ## Install over Wi-Fi
