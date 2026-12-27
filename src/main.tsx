@@ -114,7 +114,9 @@ function LedgerApp() {
   const gated = useContext(Locked);
   const [pending, setPending] = useState<Array<SharePayload | "scratch" | "expense" | "chat">>([]);
   const [receiving, setReceiving] = useState(false);
+  const [chatText, setChatText] = useState("");
   const [page, setPage] = useState<"Assistant" | "Settings" | "Chat settings">();
+  useEffect(() => { if (page !== "Chat settings") setChatText(""); }, [page]);
   const [sheet, setSheet] = useState<SheetInfo>();
   const [edit, setEdit] = useState<EditRequest>();
   const [query, setQuery] = useState("");
@@ -340,8 +342,8 @@ function LedgerApp() {
     {edit && <Editor records={data} request={edit} saving={busy} close={() => setEdit(undefined)} save={persist} remove={remove} />}
   </SafeAreaView>
   </View>
-  {page === "Assistant" && <Assistant records={data} back={() => setPage(undefined)}
-    settings={() => setPage("Chat settings")} save={persist} />}
+  {page === "Assistant" && <Assistant records={data} initialText={chatText} back={() => setPage(undefined)}
+    settings={text => { setChatText(text); setPage("Chat settings"); }} save={persist} />}
   {scratch && <Scratch initial={typeof scratch === "object" ? scratch : undefined}
     records={data} close={() => setScratch(false)} reload={load} />}
   {(page === "Settings" || page === "Chat settings") && <SafeAreaView style={[styles.screen, StyleSheet.absoluteFill]}>
