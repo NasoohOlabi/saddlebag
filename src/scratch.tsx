@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { Alert, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Path, Rect } from "react-native-svg";
@@ -57,7 +57,7 @@ export function Scratch({ close, records, reload, initial }: {
   const svg = useRef<Svg>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const active = useRef<AbortController | null>(null);
-  const item = items.find(row => row.id === note.id);
+  const item = useMemo(() => items.find(row => row.id === note.id), [items, note.id]);
   const posted = !!item?.posted;
   const hasData = !!(note.text.trim() || note.strokes.length || note.photo);
 
@@ -97,6 +97,20 @@ export function Scratch({ close, records, reload, initial }: {
     setDirty(false);
     scroll.current?.scrollTo({ y: 0 });
   }
+
+  // Keep the list stable during pen moves, but save the latest edit before switching notes.
+  const openSaved = useRef<(id: string) => void>(null);
+  useLayoutEffect(() => {
+    openSaved.current = id => void run(async () => { await save(); show(await readScratch(id)); });
+  });
+  const savedNotes = useMemo(() => <Section title={"Saved notes · " + items.length}>
+    {!items.length && <Text style={ui.muted}>Notes stay on this phone until you choose to parse them.</Text>}
+    {items.map(row => <Pressable key={row.id} accessibilityRole="button" disabled={busy} style={[ui.divider, { paddingVertical: 9 }]}
+      onPress={() => openSaved.current?.(row.id)}>
+      <Text style={ui.label} numberOfLines={1}>{row.title}</Text>
+      <Text style={ui.muted}>{row.created}{row.posted ? " · Saved to ledger" : ""}</Text>
+    </Pressable>)}
+  </Section>, [items, busy]);
 
   async function attach() {
     const pick = await getDocumentAsync({ type: "image/*", copyToCacheDirectory: true });
@@ -201,14 +215,7 @@ export function Scratch({ close, records, reload, initial }: {
         {!!note.transcript && <Section title="Transcription"><Text selectable style={ui.body}>{note.transcript}</Text></Section>}
         {!posted && note.draft && <Button label="Review transaction" disabled={busy} onPress={() => setReview(true)} />}
         {(item || hasData) && <Button label="Delete note" variant="danger" disabled={busy} onPress={erase} />}
-        <Section title={"Saved notes · " + items.length}>
-          {!items.length && <Text style={ui.muted}>Notes stay on this phone until you choose to parse them.</Text>}
-          {items.map(row => <Pressable key={row.id} accessibilityRole="button" disabled={busy} style={[ui.divider, { paddingVertical: 9 }]}
-            onPress={() => void run(async () => { await save(); show(await readScratch(row.id)); })}>
-            <Text style={ui.label} numberOfLines={1}>{row.title}</Text>
-            <Text style={ui.muted}>{row.created}{row.posted ? " · Saved to ledger" : ""}</Text>
-          </Pressable>)}
-        </Section>
+        {savedNotes}
       </ScrollView>
       {review && note.draft && <Editor records={records} request={{ kind: "transaction", scratch: note.draft }}
         saving={busy} close={() => setReview(false)} remove={() => {}} save={async value => {
