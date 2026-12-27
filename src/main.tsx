@@ -14,7 +14,7 @@ import type { ScratchNote } from "./storage.ts";
 import { money, today } from "./format.ts";
 import { Accounts, Gold } from "./holdings.tsx";
 import { summarize, type Archive, type Entry } from "./ledger.ts";
-import { Overview, Pending, TransactionItem } from "./overview.tsx";
+import { Overview, Pending, TransactionItem, type TransactionRow } from "./overview.tsx";
 import { monthlyTotals, schedules } from "./recurring.ts";
 import { payRecurring, deleteEntry, mergeBackup, readLedger, saveEntry } from "./storage.ts";
 import { appName, Button, Choices, color, Field, Section, ui } from "./ui.tsx";
@@ -56,6 +56,11 @@ function RecurringPayments({ records, edit }: { records: Backup["entries"]; edit
 }
 
 const empty: Backup = { entries: [], archives: [] };
+
+function transactionText({ entry }: TransactionRow) {
+  return [entry.description, entry.account, entry.date, entry.note, entry.category, entry.amount, money(entry.currency, entry.amount)]
+    .join(" ").toLowerCase();
+}
 
 function ArchiveSheet({ sheet }: { sheet: Archive }) {
   const columns = Math.max(1, ...sheet.rows.map(row => row.length));
@@ -209,10 +214,18 @@ function LedgerApp() {
   const transactions = useMemo(() => data.entries.flatMap(({ id, entry }) => entry.kind === "transaction" ? [{ id, entry }] : [])
     .sort((a, b) => b.entry.date.localeCompare(a.entry.date) || (b.entry.time ?? "").localeCompare(a.entry.time ?? "")), [data]);
   const accountNames = useMemo(() => [...new Set(transactions.map(row => row.entry.account))].sort(), [transactions]);
-  const search = query.trim().toLowerCase();
-  const visible = transactions.filter(({ entry }) => (!account || entry.account === account) &&
-    [entry.description, entry.account, entry.date, entry.note, entry.category, entry.amount, money(entry.currency, entry.amount)]
-      .join(" ").toLowerCase().includes(search));
+  const activeAccount = tab === "Transactions" ? account : "";
+  const candidates = useMemo(() => activeAccount
+    ? transactions.filter(({ entry }) => entry.account === activeAccount)
+    : transactions, [transactions, activeAccount]);
+  const search = tab === "Transactions" ? query.trim().toLowerCase() : "";
+  const searching = search.length > 0;
+  // Keep short search strings across keystrokes without retaining copies of long notes.
+  const searchText = useMemo(() => searching ? candidates.map(row =>
+    (row.entry.note?.length ?? 0) <= 256 ? transactionText(row) : undefined) : undefined, [candidates, searching]);
+  const visible = useMemo(() => searchText
+    ? candidates.filter((row, index) => (searchText[index] ?? transactionText(row)).includes(search))
+    : candidates, [candidates, searchText, search]);
   const primary = tab === "Gold" ? { label: "Add gold", kind: "gold" as const } :
     tab === "Accounts" ? { label: "Count cash", kind: "balance" as const } : { label: "Add transaction", kind: "transaction" as const };
 
