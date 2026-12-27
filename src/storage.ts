@@ -109,8 +109,14 @@ export async function mergeBackup(backup: Backup) {
   let added = 0;
   let imported = 0;
   await db.withExclusiveTransactionAsync(async transaction => {
-    for (const { id, entry } of backup.entries.toReversed()) {
-      const result = await transaction.runAsync("INSERT OR IGNORE INTO entries (id, data) VALUES (?, ?)", id, JSON.stringify(entry));
+    // Keep oldest-first insertion and cap each native call at 200 bound values.
+    const batchSize = 100;
+    for (let end = backup.entries.length; end > 0; end -= batchSize) {
+      const batch = backup.entries.slice(Math.max(0, end - batchSize), end).reverse();
+      const values = batch.map(() => "(?, ?)").join(", ");
+      const result = await transaction.runAsync(
+        `INSERT OR IGNORE INTO entries (id, data) VALUES ${values}`,
+        batch.flatMap(({ id, entry }) => [id, JSON.stringify(entry)]));
       added += result.changes;
     }
     for (const sheet of backup.archives) {
