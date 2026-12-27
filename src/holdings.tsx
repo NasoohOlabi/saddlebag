@@ -38,18 +38,19 @@ export function Accounts({ summary, entries, onEdit, viewAccount }: {
   const names = { USD: "US dollars", SYP: "Syrian pounds", SYP_OLD: "Old Syrian pounds" };
   const groups = currency.options.map(denomination => {
     const book = summary.book.filter(row => row.currency === denomination);
-    const counts = summary.balances.filter(row => row.currency === denomination);
-    const accounts = [...new Set([...book, ...counts].map(row => row.account))].sort();
-    return { denomination, book, counts, accounts };
+    const totals = new Map(book.map(row => [row.account, row]));
+    const counts = new Map(summary.balances.filter(row => row.currency === denomination).map(row => [row.account, row]));
+    const accounts = [...new Set([...totals.keys(), ...counts.keys()])].sort();
+    return { denomination, book, totals, counts, accounts };
   }).filter(group => group.accounts.length);
   return <>
     {!groups.length && <Section title="Ledger and counts"><Text style={ui.muted}>Add a transaction or record your first cash count.</Text></Section>}
-    {groups.map(({ denomination, book, accounts, counts }) => <Section key={denomination} title={names[denomination]}>
+    {groups.map(({ denomination, book, totals, accounts, counts }) => <Section key={denomination} title={names[denomination]}>
       {book.length > 0 && <Text style={[ui.amount, { color: color.green }]}>{book.some(row => row.includesEstimate) ? "≈ " : ""}
         {money(denomination, book.reduce((sum, row) => sum + row.amount, 0))}</Text>}
       {accounts.map(account => {
-        const total = book.find(row => row.account === account);
-        const count = counts.find(row => row.account === account);
+        const total = totals.get(account);
+        const count = counts.get(account);
         return <View key={account} style={[ui.stack, { borderTopWidth: 1, borderTopColor: color.line, paddingTop: 12 }]}>
           <Text style={ui.title}>{account}</Text>
           <View style={ui.between}><Text style={ui.muted}>Ledger balance</Text><Text style={ui.amount}>
