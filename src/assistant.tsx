@@ -68,12 +68,12 @@ const prompts = [
   ["diamond-outline", "Compare my gold value with its cost"],
 ] as const;
 
-export function Assistant({ records, settings, save, back }: {
-  records: EntryRecord[]; settings: () => void; save: (value: Entry) => Promise<void>; back: () => void;
+export function Assistant({ records, initialText, settings, save, back }: {
+  records: EntryRecord[]; initialText: string; settings: (text: string) => void; save: (value: Entry) => Promise<void>; back: () => void;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [ready, setReady] = useState<boolean>();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [draft, setDraft] = useState<Entry>();
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -147,7 +147,7 @@ export function Assistant({ records, settings, save, back }: {
         onPress={clear} style={chat.control}>
         <Ionicons name="trash-outline" size={20} color={busy ? color.line : color.muted} />
       </Pressable>}
-      <Pressable accessibilityRole="button" accessibilityLabel="Settings" disabled={busy} onPress={settings} style={chat.control}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Settings" disabled={busy} onPress={() => settings(text)} style={chat.control}>
         <Ionicons name="settings-outline" size={22} color={busy ? color.line : color.ink} />
       </Pressable>
     </View>
@@ -159,7 +159,7 @@ export function Assistant({ records, settings, save, back }: {
         <Text style={chat.headline}>How can I help?</Text>
         <Text style={chat.intro}>{ready === false ? "Connect your OpenAI key to ask about spending, balances and gold." :
           "Explore your finances or draft a new entry."}</Text>
-        {ready === false ? <Pressable accessibilityRole="button" onPress={settings} style={chat.primary}>
+        {ready === false ? <Pressable accessibilityRole="button" onPress={() => settings(text)} style={chat.primary}>
           <Ionicons name="key-outline" size={19} color={color.paper} />
           <Text style={chat.action}>Add API key in Settings</Text>
         </Pressable> : ready ? <View style={chat.prompts}>
@@ -190,7 +190,7 @@ export function Assistant({ records, settings, save, back }: {
       </View>}
     </ScrollView>
     <View style={chat.footer}>
-      {!!error && <Text accessibilityLiveRegion="polite" style={chat.error}>{error}</Text>}
+      {!!error && <Text accessibilityLiveRegion="polite" style={ui.error}>{error}</Text>}
       <View style={[chat.composer, focused && { borderColor: color.green }]}>
         <TextInput ref={input} accessibilityLabel="Message" value={text} onChangeText={setText} maxLength={2000}
           placeholder={ready === false ? "Add a key to start chatting" : draft ? "Review or discard your draft" : "Ask Saddlebag…"}
@@ -248,5 +248,4 @@ const chat = StyleSheet.create({
   send: { width: 36, height: 36, marginVertical: 6, borderRadius: 18, backgroundColor: color.green,
     alignItems: "center", justifyContent: "center" },
   notice: { textAlign: "center", fontSize: 12, lineHeight: 16, color: color.muted, paddingHorizontal: 10 },
-  error: ui.error,
 });

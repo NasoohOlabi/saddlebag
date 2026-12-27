@@ -66,6 +66,7 @@ export function Editor({ records, request, saving, close, save, remove }: {
   const [note, setNote] = useState(existing && "note" in existing ? existing.note ?? "" : "");
   const [details, setDetails] = useState(!!existing || !!scratch || !!note);
   const [time, setTime] = useState(existing?.kind === "transaction" ? existing.time ?? "" : scratch?.time ?? "");
+  const autoTime = basis === "exact" && !record && !scratch && date === today();
   const [dateChanged, setDateChanged] = useState(!!scratch);
   const plan = existing?.kind === "recurring" ? existing : undefined;
   const [interval, setInterval] = useState(plan?.interval ?? "Monthly");
@@ -169,7 +170,7 @@ export function Editor({ records, request, saving, close, save, remove }: {
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: details }} style={[ui.between, { minHeight: 44 }]}
               onPress={() => setDetails(!details)}>
               <Text style={[ui.label, { color: color.green }]}>{details ? "Fewer details" : "More details"}</Text>
-              <Text style={ui.muted}>{basis === "exact" && !record && !time && date === today() ? "Today · Auto time" : date}</Text>
+              <Text style={ui.muted}>{autoTime && !time ? "Today · Auto time" : date}</Text>
               <Ionicons name={details ? "chevron-up" : "chevron-down"} size={18} color={color.green} />
             </Pressable>
           </>}
@@ -178,7 +179,7 @@ export function Editor({ records, request, saving, close, save, remove }: {
               <View style={ui.fill}><Field label={basis === "posted" ? "Posting date" : "Date"} value={date}
                 onChangeText={value => { setDate(value); setDateChanged(true); }} maxLength={10} placeholder="YYYY-MM-DD" /></View>
               {basis === "exact" && <View style={ui.fill}><Field label="Time (24-hour)" value={time} onChangeText={setTime}
-                placeholder={!record && date === today() ? "Auto on save" : "HH:mm"} maxLength={5} /></View>}
+                placeholder={autoTime ? "Auto on save" : "HH:mm"} maxLength={5} /></View>}
             </View>
             <Choices label="Date certainty" values={["exact", "approximate", "posted"] as const} value={basis} onChange={setBasis}
               display={item => ({ exact: "Exact", approximate: "Approximate", posted: "Posting date" })[item]} />

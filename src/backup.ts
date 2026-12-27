@@ -21,6 +21,9 @@ export function decodeBackup(text: string): Backup {
   const value: unknown = JSON.parse(text.replace(/^\uFEFF/, ""));
   const android = local.safeParse(value);
   if (android.success) return android.data;
+  if (value && typeof value === "object" && "format" in value && value.format === "saddlebag-android") {
+    throw new Error("Invalid or unsupported Saddlebag backup.");
+  }
 
   const web = legacy.safeParse(value);
   if (web.success) {
