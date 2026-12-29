@@ -45,9 +45,9 @@ function Selector<T extends string>({ label, value, options, choose, add }: {
   </View>;
 }
 
-export function Editor({ records, request, saving, close, save, remove }: {
+export function Editor({ records, request, saving, close, save, remove, saveLabel }: {
   records: EntryRecord[];
-  request: EditRequest; saving: boolean; close: () => void; save: (value: Entry, id?: string) => Promise<void>;
+  request: EditRequest; saving: boolean; saveLabel?: string; close: () => void; save: (value: Entry, id?: string) => Promise<void>;
   remove: (id: string) => void;
 }) {
   const { kind, record } = request;
@@ -57,7 +57,7 @@ export function Editor({ records, request, saving, close, save, remove }: {
   const [account, setAccount] = useState(existing && "account" in existing ? existing.account ?? "" : scratch?.account ?? request.account ?? "");
   const accounts = [...new Set(records.flatMap(({ entry }) => "account" in entry && entry.account ? [entry.account] : []))].sort();
   const [custom, setCustom] = useState(!accounts.length || (!!account && !accounts.includes(account)));
-  const [denomination, setDenomination] = useState(existing && "currency" in existing ? existing.currency : scratch ? scratch.currency : request.denomination ?? "USD");
+  const [denomination, setDenomination] = useState(existing && "currency" in existing ? existing.currency : scratch?.currency ?? request.denomination ?? (kind === "transaction" ? "SYP" : "USD"));
   const [date, setDate] = useState(existing && "date" in existing ? existing.date : existing?.kind === "gold" ? existing.recordedOn : scratch?.date ?? today());
   const [amount, setAmount] = useState(existing && "amount" in existing ? String(existing.amount) : String(scratch?.amount ?? ""));
   const [category, setCategory] = useState(existing?.kind === "transaction" ? existing.category : scratch?.category ?? "Expense");
@@ -201,7 +201,7 @@ export function Editor({ records, request, saving, close, save, remove }: {
           </>}
           {kind !== "exchangeQuote" && kind !== "settle" && (kind !== "transaction" || details) && <Field label="Note (optional)" value={note} onChangeText={setNote} multiline maxLength={2000} />}
           {error ? <Text accessibilityLiveRegion="polite" style={ui.error}>{error}</Text> : null}
-          <Button label={saving ? "Saving…" : kind === "settle" ? "Record payment" : "Save entry"} disabled={saving} onPress={() => void submit()} />
+          <Button label={saving ? "Saving…" : kind === "settle" ? "Record payment" : saveLabel ?? "Save entry"} disabled={saving} onPress={() => void submit()} />
           {record && kind !== "settle" && <Button label="Delete entry" variant="danger" disabled={saving} onPress={() => remove(record.id)} />}
         </ScrollView>
       </KeyboardAvoidingView>

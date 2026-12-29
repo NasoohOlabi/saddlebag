@@ -1,8 +1,21 @@
+import { localDrafts, quickExpense, restoreChat } from "../src/chat-drafts.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ask, ChatError, reviewMessage } from "../src/agent.ts";
+import { gunzipSync } from "node:zlib";
+import { ask, ChatError, chatPreferences, reviewMessage } from "../src/agent.ts";
 import { ocrModels, selectedOcr, parseScratch } from "../src/scratch-ai.ts";
-import { accessToken, authorize, restoreSession, signOut } from "../src/kestrel.ts";
+import { accessToken, authorize, postResponses, restoreSession, signOut } from "../src/kestrel.ts";
+
+function readUpload({ method, headers, body }) {
+  assert.equal(method, "POST");
+  assert.equal(headers.Prefer, "return=minimal");
+  assert.equal(headers["Content-Type"], "application/json");
+  assert.equal(headers["Content-Encoding"], "gzip");
+  assert.equal(new Headers(headers).has("Accept-Encoding"), false);
+  assert.ok(body instanceof ArrayBuffer);
+  const json = new TextDecoder("utf-8", { fatal: true }).decode(gunzipSync(body));
+  return { json, body: JSON.parse(json) };
+}
 
 test("Kestrel rejects wrong callbacks before exchanging a code", async () => {
   const code = "c".repeat(43);
@@ -109,10 +122,10 @@ test("Scratch sends only the selected inputs and leaves missing account and curr
   const parsed = await parseScratch("dummy", note, images, new AbortController().signal, { request: async (url, options) => {
     assert.equal(url, "https://kestrel-667f9182.up.railway.app/v1/responses");
     assert.equal(options.headers.Authorization, "Bearer dummy");
-    const body = JSON.parse(options.body);
+    const { json, body } = readUpload(options);
     assert.equal(body.store, false);
     assert.equal(body.tools, undefined);
-    assert.doesNotMatch(options.body, /private-id|old private result|dummy/);
+    assert.doesNotMatch(json, /private-id|old private result|dummy/);
     assert.equal(body.model, "gpt-6-luna");
     assert.equal(body.reasoning.effort, "medium");
     assert.ok(body.input[0].content.slice(1).every(img => img.detail === "high"));
@@ -125,7 +138,7 @@ test("Scratch sends only the selected inputs and leaves missing account and curr
   assert.equal(parsed.draft.time, "14:55");
   assert.equal(parsed.draft.date, "2026-03-02");
   const custom = { ocrModel: "gpt-6.1-terra", request: async (_, options) => {
-    const body = JSON.parse(options.body);
+    const { body } = readUpload(options);
     assert.equal(body.model, body.input[0].content.length > 1 ? "gpt-6.1-terra" : "gpt-5.4-mini");
     assert.equal(body.reasoning?.effort, body.input[0].content.length > 1 ? "medium" : undefined);
     return reply(null);
@@ -142,13 +155,159 @@ const call = (name, args) => ({ type: "function_call", call_id: "abc", name, arg
 const result = item => Response.json({ status: "completed", output: [item] });
 const run = request => ask("dummy-key", history, records, new AbortController().signal, request);
 
+test("Kestrel keeps tiny JSON plain and requests a minimal reply", async () => {
+  const signal = new AbortController().signal;
+  const request = async (_, options) => {
+    assert.equal(options.method, "POST");
+    assert.equal(options.signal, signal);
+    assert.deepEqual(options.headers, {
+      Authorization: "Bearer token", "Content-Type": "application/json", Prefer: "return=minimal",
+    });
+    assert.equal(options.body, '{"input":"مرحبا"}');
+    return new Response(null, { status: 204 });
+  };
+  await postResponses({ token: "token", signal, request }, { input: "مرحبا" });
+});
+
+test("a failed compressed request never replays the model call", async () => {
+  let attempts = 0;
+  const request = async (_, options) => {
+    readUpload(options);
+    attempts++;
+    return new Response(null, { status: 415 });
+  };
+  await assert.rejects(run(request), /415/);
+  assert.equal(attempts, 1);
+  await assert.rejects(parseScratch("token", { text: "Lunch", created: "2026-12-01" }, [],
+    new AbortController().signal, { request }), /415/);
+  assert.equal(attempts, 2);
+});
+
+test("chat, lookup, Scratch and photo upload budgets with compact and legacy replies", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 11, 1, 12) });
+  const signal = new AbortController().signal;
+  function measure(options, name, maxBytes, minSavings) {
+    assert.equal(options.signal, signal);
+    assert.equal(options.headers.Authorization, "Bearer test");
+    const { json, body } = readUpload(options);
+    const before = Buffer.byteLength(json);
+    const after = options.body.byteLength;
+    const saved = 100 * (1 - after / before);
+    t.diagnostic(`${name} body: ${before} -> ${after} bytes (${saved.toFixed(1)}% saved)`);
+    assert.ok(after <= maxBytes && saved >= minSavings, name + " exceeded its upload budget");
+    return body;
+  }
+  const legacy = text => Response.json({
+    id: "resp_test", object: "response", status: "completed", model: "gpt-5.4-mini", usage: { total_tokens: 300 },
+    output: [{ id: "msg_test", type: "message", role: "assistant", status: "completed",
+      content: [{ type: "output_text", text, annotations: [] }] }],
+  });
+
+  const history = [
+    { role: "user", content: "Did I spend more on groceries or transport?" },
+    { role: "assistant", content: "Which month should I check?" },
+    { role: "user", content: "كل مصاريف شهر نوفمبر لو سمحت 🧾" },
+  ];
+  const rows = Array.from({ length: 30 }, (_, i) => ({
+    id: String(i), entry: { kind: "transaction", account: "Cash SYP", currency: "SYP", category: "Expense",
+      date: "2026-11-" + String(i + 1).padStart(2, "0"), amount: -((i * 73) % 500 + 50),
+      description: ["Vegetables", "سيارة أجرة", "Bread and milk", "Bus fare", "Fruit"][i % 5] },
+  }));
+  let rounds = 0;
+  const answer = await ask("test", history, rows, signal, async (_, options) => {
+    if (!rounds++) {
+      assert.deepEqual(measure(options, "Chat", 3200, 80).input, history);
+      return result(call("lookup", { topic: "transactions", month: "2026-11" }));
+    }
+    const output = measure(options, "Lookup follow-up", 3800, 80).input.at(-1);
+    assert.equal(output.type, "function_call_output");
+    assert.equal(output.call_id, "abc");
+    assert.deepEqual(JSON.parse(output.output).latest, rows.map(row => row.entry).reverse());
+    return legacy("OK");
+  });
+  assert.equal(rounds, 2);
+  assert.equal(answer.content, "OK");
+
+  const note = { created: "2026-12-01 11:35", text: "خضار ١٥٠ ليرة 🥕\nBread 25 SYP" };
+  // High entropy approximates a compressed camera image before base64 encoding.
+  const photo = Buffer.alloc(375 * 1024);
+  let seed = 42;
+  for (let i = 0; i < photo.length; i += 4) {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    photo.writeUInt32LE(seed >>> 0, i);
+  }
+  const image = "data:image/jpeg;base64," + photo.toString("base64");
+  for (const images of [[], [image]]) {
+    const request = async (_, options) => {
+      const body = images.length ? measure(options, "Photo OCR", 405000, 22) : measure(options, "Scratch text", 1100, 40);
+      const [text, ...photos] = body.input[0].content;
+      assert.deepEqual(JSON.parse(text.text), { captured: note.created, text: note.text });
+      assert.deepEqual(photos, images.map(image_url => ({ type: "input_image", image_url, detail: "high" })));
+      const reply = JSON.stringify({ transcript: note.text, transaction: null });
+      return images.length ? result({ type: "message", content: [{ type: "output_text", text: reply }] }) : legacy(reply);
+    };
+    assert.deepEqual(await parseScratch("test", note, images, signal, { request }), { transcript: note.text });
+  }
+});
+
+test("recover shorthand after repeated clarifications, without duplicating posted or pending groceries", () => {
+  const messages = ["435 meat", "160 cheeses", "105 vegetables", "Yes log the trashs and let me know"]
+    .flatMap(content => [{ role: "user", content }, { role: "assistant", content: "Date and currency?" }]);
+  const legacy = restoreChat(JSON.stringify(messages), []);
+  const fix = [...legacy.messages, { role: "user", content: "You fucked up before; you should fix it." }];
+  const batch = localDrafts(fix, [], []);
+  assert.deepEqual(batch.entries.map(e => e.amount), [-435, -160, -105]);
+  assert.ok(batch.entries.every(e => e.account === "Cash SYP" && e.category === "Expense" && e.currency === "SYP"));
+  const rows = batch.entries.map((entry, i) => ({ id: String(i), entry: { ...entry, date: "2026-12-21" } }));
+  const partial = localDrafts(fix, rows.slice(0, 2), []);
+  assert.deepEqual(partial.entries.map(e => e.description), ["vegetables"]);
+  assert.equal(localDrafts(fix, rows, []).entries.length, 0);
+  const stored = JSON.stringify({ messages, drafts: rows });
+  assert.deepEqual(restoreChat(stored, []).drafts, rows);
+  assert.deepEqual(restoreChat(stored, rows).drafts, []);
+  assert.equal(localDrafts(fix, [], batch.entries.map((entry, i) => ({ id: String(i), entry }))).entries.length, 0);
+  assert.equal(quickExpense("$100 meat").currency, "USD");
+  assert.equal(quickExpense("100 dollars for vegetables").account, "Cash USD");
+  assert.equal(quickExpense("200 USD to SYP"), undefined);
+  assert.equal(quickExpense("435 meat yesterday"), undefined);
+  assert.equal(localDrafts([{ role: "user", content: "435 meat\n160 cheeses\n105 vegetables" }], [], []).entries.length, 3);
+});
+
+test("model can prepare both signed exchange legs for review", async () => {
+  const entries = [-200, 28600].map((amount, i) => ({ ...records[0].entry, amount, category: "Transfer",
+    account: i ? "Cash SYP" : "Cash USD", currency: i ? "SYP" : "USD" }));
+  const reply = await run(async () => result(call("draft_batch", { entries })));
+  assert.deepEqual(reply.entries, entries);
+  await assert.rejects(run(async () => result(call("draft_batch", { entries: [...entries, {}] }))), ChatError);
+});
+
+test("chat preferences and new SYP instructions apply across tool rounds", async () => {
+  assert.deepEqual(chatPreferences("unknown", "bad"), { model: "gpt-5.4-mini", effort: "medium" });
+  const preferences = chatPreferences("gpt-6.1-terra", "high");
+  let rounds = 0;
+  await ask("key", [{ role: "user", content: "Log 100 for vegetables" }], records,
+    new AbortController().signal, async (_, opts) => {
+      const { body } = readUpload(opts);
+      assert.equal(body.model, "gpt-6.1-terra");
+      assert.deepEqual(body.reasoning, { effort: "high" });
+      assert.equal(body.max_output_tokens, 4096);
+      assert.match(body.instructions, /Default unmarked amounts to new Syrian pounds/);
+      assert.match(body.instructions, /USD only for explicit dollars/);
+      if (!rounds++) return result(call("lookup", { topic: "balances" }));
+      return result({ type: "message", content: [{ type: "output_text", text: "OK" }] });
+    }, preferences);
+  assert.equal(rounds, 2);
+});
+
 test("only sends requested data, with stateless tool output and normalized amounts", async () => {
   let round = 0;
   const answer = await run(async (url, opts) => {
     assert.equal(url, "https://kestrel-667f9182.up.railway.app/v1/responses");
     assert.equal(opts.headers.Authorization, "Bearer dummy-key");
-    assert.doesNotMatch(opts.body, /dummy-key|private-id|private-note|Lunch|Pocket/);
-    const body = JSON.parse(opts.body);
+    const { json, body } = readUpload(opts);
+    assert.doesNotMatch(json, /dummy-key|private-id|private-note|Lunch|Pocket/);
     assert.equal(body.store, false);
     if (!round++) {
       assert.deepEqual(body.input, history);
@@ -181,12 +340,12 @@ test("follow-ups distinguish phone review events from chat claims", async () => 
     const messages = [claim, { role: "assistant", content: "Draft ready for review. Nothing has been saved." },
       event, { role: "user", content: "Are we done?" }];
     await ask("key", JSON.parse(JSON.stringify(messages)), records, new AbortController().signal, async (_, opts) => {
-      const { input } = JSON.parse(opts.body);
+      const { json, body: { input } } = readUpload(opts);
       assert.deepEqual(input[0], claim);
       assert.equal(input[2].role, "developer");
       assert.match(input[2].content, outcome === "saved" ? /approved and saved/ : /discarded without saving/);
       assert.deepEqual(input[3], messages[3]);
-      assert.doesNotMatch(opts.body, /private-note|Lunch|Pocket/);
+      assert.doesNotMatch(json, /private-note|Lunch|Pocket/);
       return result({ type: "message", content: [{ type: "output_text", text: "OK" }] });
     });
   }
@@ -206,11 +365,42 @@ test("chat looks up recurring bills without notes or unrelated transactions", as
   let round = 0;
   await ask("key", history, [...records, { id: "private-id", entry: { ...plan, note: "private-note" } }],
     new AbortController().signal, async (_, options) => {
-      assert.doesNotMatch(options.body, /private-note|private-id|Lunch/);
+      const { json, body } = readUpload(options);
+      assert.doesNotMatch(json, /private-note|private-id|Lunch/);
       if (!round++) return result(call("lookup", { topic: "recurring" }));
-      assert.deepEqual(JSON.parse(JSON.parse(options.body).input.at(-1).output),
-        { plans: [plan], monthlyBudget: [{ currency: "USD", amount: 5 }] });
+      const output = JSON.parse(body.input.at(-1).output);
+      assert.deepEqual(output.plans, [plan]);
+      assert.deepEqual(output.monthlyBudget, [{ currency: "USD", amount: 5 }]);
+      assert.deepEqual(output.annualBudget, [{ currency: "USD", amount: 60, estimated: false }]);
       return result({ type: "message", content: [{ type: "output_text", text: "5 USD" }] });
     });
   assert.equal(round, 2);
+});
+
+test("photo plus voice uses the receipt context, never local media paths or shorthand alone", async () => {
+  const message = { role: "user", content: "30 repairs", receipt: "Repair ticket $50",
+    photo: "chat-abc.jpg", audio: ["chat-def.wav", "chat-fed.wav"] };
+  assert.equal(localDrafts([message], [], []), undefined);
+  assert.equal(localDrafts([message, { role: "user", content: "recover" }], [], []), undefined);
+  for (const content of ["", "30 repairs", "دفعت ثلاثين دولار"]) {
+    const { messages } = restoreChat(JSON.stringify([{ ...message, content }]), []);
+    await ask("key", messages, [], new AbortController().signal, async (_, opts) => {
+      const { json, body } = readUpload(opts);
+      assert.deepEqual(JSON.parse(body.input[0].content), { message: content, photoTranscript: message.receipt });
+      assert.doesNotMatch(json, /chat-abc|chat-def|chat-fed/);
+      return result({ type: "message", content: [{ type: "output_text", text: "OK" }] });
+    });
+  }
+});
+
+test("receipt chat uses the same JSON Schema for batch and single drafts", async () => {
+  await assert.rejects(ask("token", [{ role: "user", content: "Read this", receipt: "item 250" }],
+    [], new AbortController().signal, async (_, init) => {
+      const { body: { tools } } = readUpload(init);
+      const properties = name => tools.find(tool => tool.name === name).parameters.properties;
+      const items = properties("draft_batch").entries.items;
+      assert.deepEqual(items, properties("draft").entry);
+      assert.equal(items.anyOf.find(s => s.properties.kind.const === "recurring").properties.amount.exclusiveMinimum, 0);
+      return new Response(null, { status: 400 });
+    }), /rejected \(400\)/);
 });

@@ -1,10 +1,11 @@
+import { applicationId } from "expo-application";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Alert, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Path, Rect } from "react-native-svg";
 import { getDocumentAsync } from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
-import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import { copyImage } from "./photo.ts";
 import { randomUUID } from "expo-crypto";
 import { accessToken } from "./kestrel.ts";
 import { ChatError } from "./agent.ts";
@@ -20,17 +21,6 @@ function fresh(): ScratchNote {
   const now = new Date();
   return { id: randomUUID(), text: "", strokes: [], created: today(now) + " " +
     [now.getHours(), now.getMinutes()].map(n => String(n).padStart(2, "0")).join(":") };
-}
-
-async function copyImage(uri: string) {
-  const size = await Image.getSize(uri);
-  const context = ImageManipulator.manipulate(uri);
-  if (Math.max(size.width, size.height) > 2400) context.resize(size.width > size.height ? { width: 2400 } : { height: 2400 });
-  const image = await context.renderAsync();
-  const jpg = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.88 });
-  const photo = "scratch-" + randomUUID() + ".jpg";
-  new File(jpg.uri).move(new File(Paths.document, photo));
-  return photo;
 }
 
 export async function receiveScratch(type: string, value: string) {
@@ -116,7 +106,8 @@ export function Scratch({ close, records, reload, initial }: {
     active.current = new AbortController();
     await save();
     const token = accessToken();
-    if (!token) throw new ChatError("Sign in to Kestrel in More > Settings first.");
+    if (!token) throw new ChatError(applicationId === "com.nasooholabi.saddlebag"
+      ? "Sign in to Kestrel in More > Settings first." : "Sign in to Kestrel in Settings first.");
     const images: string[] = [];
     if (!fromTranscript && note.photo) images.push("data:image/jpeg;base64," + await new File(Paths.document, note.photo).base64());
     if (!fromTranscript && note.strokes.length && svg.current) {

@@ -1,12 +1,13 @@
 import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Alert, AppState, Modal, StyleSheet, Switch, Text, View } from "react-native";
+import { Alert, AppState, Modal, StyleSheet, Text, View } from "react-native";
 import * as Auth from "expo-local-authentication";
 import * as Notifications from "expo-notifications";
 import Storage from "expo-sqlite/kv-store";
 import { appName, Button, color, ui } from "./ui.tsx";
 
 const lockKey = "device.lock";
+const graceMs = 60_000;
 export const Locked = createContext(false);
 const reminder = "scratch-review";
 Notifications.setNotificationHandler({
@@ -22,10 +23,24 @@ export function DeviceGate({ children }: { children: ReactNode }) {
   const [locked, setLocked] = useState(() => Storage.getItemSync(lockKey) === "on");
   const [started, setStarted] = useState(!locked);
   useEffect(() => {
+    let awaySince: number | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const listener = AppState.addEventListener("change", state => {
-      if (state === "background" && Storage.getItemSync(lockKey) === "on") setLocked(true);
+      if (state === "background" && awaySince === undefined && Storage.getItemSync(lockKey) === "on") {
+        awaySince = Date.now();
+        timer = setTimeout(() => setLocked(true), graceMs);
+      } else if (state === "active" && awaySince !== undefined) {
+        clearTimeout(timer);
+        // Android can suspend JS timers while another app is open.
+        const elapsed = Date.now() - awaySince;
+        awaySince = undefined;
+        if (elapsed < 0 || elapsed >= graceMs) setLocked(true);
+      }
     });
-    return () => listener.remove();
+    return () => {
+      clearTimeout(timer);
+      listener.remove();
+    };
   }, []);
   return <>
     {started && <Locked.Provider value={locked}>{children}</Locked.Provider>}
@@ -96,7 +111,7 @@ const gate = StyleSheet.create({
   action: { marginTop: 16, width: "100%" },
 });
 
-export function DeviceSettings() {
+export function useDeviceSettings() {
   const [lock, setLock] = useState(() => Storage.getItemSync(lockKey) === "on");
   const [scheduled, setScheduled] = useState<boolean>();
   const [busy, setBusy] = useState(false);
@@ -142,23 +157,5 @@ export function DeviceSettings() {
     finally { setBusy(false); }
   }
 
-  return <View style={ui.section}>
-    <View style={ui.row}>
-      <View style={ui.fill}>
-        <Text style={ui.label}>App lock</Text>
-        <Text style={ui.muted}>Use fingerprint or screen lock on return</Text>
-      </View>
-      <Switch accessibilityLabel="App lock" value={lock} disabled={busy} trackColor={{ true: color.green }}
-        onValueChange={() => void toggleLock()} />
-    </View>
-    <View style={ui.divider} />
-    <View style={ui.row}>
-      <View style={ui.fill}>
-        <Text style={ui.label}>Daily review</Text>
-        <Text style={ui.muted}>Remind me around 8 PM local time</Text>
-      </View>
-      <Switch accessibilityLabel="Daily review" value={!!scheduled} disabled={busy || scheduled === undefined}
-        trackColor={{ true: color.green }} onValueChange={() => void toggleReminder()} />
-    </View>
-  </View>;
+  return { lock, scheduled, busy, toggleLock, toggleReminder };
 }

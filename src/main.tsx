@@ -7,7 +7,8 @@ import { ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Linking, Pre
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { decodeBackup, encodeBackup, type Backup } from "./backup.ts";
 import { Editor, type EditRequest } from "./editor.tsx";
-import { Assistant, Settings } from "./assistant.tsx";
+import { Settings } from "./settings.tsx";
+import { Assistant } from "./assistant.tsx";
 import { receiveScratch, Scratch } from "./scratch.tsx";
 import { DeviceGate, Locked } from "./device.tsx";
 import type { ScratchNote } from "./storage.ts";
@@ -15,17 +16,21 @@ import { money, today } from "./format.ts";
 import { Accounts, Gold } from "./holdings.tsx";
 import { summarize, type Archive, type Entry } from "./ledger.ts";
 import { Overview, Pending, TransactionItem } from "./overview.tsx";
+import { applicationId } from "expo-application";
+import { RecurringPayments } from "./payments.tsx";
 import { monthlyTotals, schedules } from "./recurring.ts";
-import { payRecurring, deleteEntry, mergeBackup, readLedger, saveEntry } from "./storage.ts";
+import { saveDrafts, payRecurring, deleteEntry, mergeBackup, readLedger, saveEntry } from "./storage.ts";
 import { appName, Button, Choices, color, Field, Section, ui } from "./ui.tsx";
 
 const tabs = [
   { title: "Overview", icon: "grid-outline" }, { title: "Transactions", icon: "swap-vertical-outline" },
   { title: "Accounts", icon: "wallet-outline" }, { title: "Gold", icon: "diamond-outline" },
-  { title: "More", icon: "ellipsis-horizontal" },
+  applicationId === "com.nasooholabi.saddlebag"
+    ? { title: "More", icon: "ellipsis-horizontal" }
+    : { title: "Settings", icon: "settings-outline" },
 ] as const satisfies readonly { title: string; icon: ComponentProps<typeof Ionicons>["name"] }[];
 type Tab = (typeof tabs)[number]["title"];
-function RecurringPayments({ records, edit }: { records: Backup["entries"]; edit: (request: EditRequest) => void }) {
+function LegacyRecurringPayments({ records, edit }: { records: Backup["entries"]; edit: (request: EditRequest) => void }) {
   const [expanded, setExpanded] = useState(false);
   const plans = schedules(records);
   const totals = monthlyTotals(plans.map(row => row.entry));
@@ -201,7 +206,7 @@ function LedgerApp() {
         file.write(encodeBackup(backup));
         await shareAsync(file.uri, { mimeType: "application/json", dialogTitle: "Export Saddlebag backup" });
       } catch {
-        Alert.alert("Couldn’t share the backup", "Try again from the More tab.");
+        Alert.alert("Couldn’t share the backup", "Please try sharing the backup again.");
       }
     });
   }
@@ -228,7 +233,7 @@ function LedgerApp() {
     importantForAccessibility={page ? "no-hide-descendants" : "auto"} collapsable={false}>
   <SafeAreaView style={styles.screen}>
     <StatusBar barStyle="dark-content" />
-    <View style={styles.header}>
+    {(tab !== "Settings" || sheet) && <View style={styles.header}>
       <View style={ui.fill}>
         <Text style={styles.brand}>{appName}</Text>
         <Text accessibilityRole="header" style={styles.pageTitle}>{sheet?.tab ?? tab}</Text>
@@ -236,16 +241,18 @@ function LedgerApp() {
       {sheet ? <Button label="Back to sheets" variant="secondary" onPress={() => setSheet(undefined)} /> :
         tab === "More" ? <Button label="Settings" variant="secondary" onPress={() => setPage("Settings")} /> :
         backup && <Button label={primary.label} onPress={() => setEdit({ kind: primary.kind, account: tab === "Transactions" ? account : undefined })} />}
-    </View>
+    </View>}
     <View style={ui.fill}>
     {loadError ? <View style={styles.content}><Text style={ui.error}>Couldn’t open the local ledger.</Text>
       <Button label="Retry" variant="secondary" onPress={() => void load()} /></View> : !backup ?
       <ActivityIndicator accessibilityLabel="Opening ledger" style={ui.fill} color={color.green} /> : sheet ? <ArchiveSheet sheet={sheet} /> :
+      tab === "Settings" ? <Settings exportBackup={exportFile} exporting={busy} /> :
       tab === "Transactions" ? <FlatList data={visible} keyExtractor={row => row.id} keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content} ListHeaderComponent={<View style={ui.stack}>
           <View style={ui.between}><Text style={ui.title}>Activity</Text>
             <Button label="Add expected income" variant="secondary" onPress={() => setEdit({ kind: "pendingIncome" })} /></View>
-          <RecurringPayments records={data.entries} edit={setEdit} />
+          {applicationId === "com.nasooholabi.saddlebag" ? <LegacyRecurringPayments records={data.entries} edit={setEdit} />
+            : <RecurringPayments records={data.entries} edit={setEdit} />}
           <Pending entries={data.entries} onEdit={setEdit} />
           <Field label="Search transactions" placeholder="Description, account, date or amount" value={query} onChangeText={setQuery} />
           {(accountNames.length > 0 || account) && <Choices label="Account filter"
@@ -275,7 +282,7 @@ function LedgerApp() {
           </Section>
         </>}
       </ScrollView>}
-      {backup && !sheet && !loadError && !page && <View style={styles.shortcuts}>
+      {backup && tab !== "Settings" && !sheet && !loadError && !page && <View style={styles.shortcuts}>
         <Pressable accessibilityRole="button" accessibilityLabel="Scratch"
           onPress={() => { Keyboard.dismiss(); setScratch(true); }} style={styles.scratchButton}>
           <Ionicons name="pencil" size={19} color={color.dark} />
@@ -300,19 +307,15 @@ function LedgerApp() {
   </SafeAreaView>
   </View>
   {page === "Assistant" && <Assistant records={data.entries} back={() => setPage(undefined)}
-    settings={() => setPage("Chat settings")} save={persist} />}
+    settings={() => setPage("Chat settings")} save={rows => {
+      if (locked.current) return Promise.reject(new Error("Ledger is busy."));
+      return run(async () => { await saveDrafts(rows); await load(); });
+    }} />}
   {scratch && <Scratch initial={typeof scratch === "object" ? scratch : undefined}
     records={data.entries} close={() => setScratch(false)} reload={load} />}
   {(page === "Settings" || page === "Chat settings") && <SafeAreaView style={[styles.screen, StyleSheet.absoluteFill]}>
-    <View style={styles.header}>
-      <Pressable accessibilityRole="button" accessibilityLabel={page === "Chat settings" ? "Back to chat" : "Back to More"}
-        style={{ width: 44, height: 44, justifyContent: "center", alignItems: "center" }}
-        onPress={() => setPage(page === "Chat settings" ? "Assistant" : undefined)}>
-        <Ionicons name="arrow-back" size={25} color={color.ink} />
-      </Pressable>
-      <Text accessibilityRole="header" style={ui.title}>Settings</Text>
-    </View>
-    <Settings />
+    <Settings backLabel={page === "Chat settings" ? "Back to chat" : "Back to More"}
+      back={() => setPage(page === "Chat settings" ? "Assistant" : undefined)} />
   </SafeAreaView>}
   </>;
 }

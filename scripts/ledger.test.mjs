@@ -76,3 +76,22 @@ test("renewals retain month-end anchors and distinguish 30 days from monthly", a
   assert.equal(advance({ interval: "30 days" }, "2026-01-31").nextDue, "2026-03-02");
   assert.equal(advance({ interval: "Annual" }, "2024-02-29").nextDue, "2025-02-28");
 });
+
+test("forecast counts repeat renewals, keeps currencies separate and excludes stale or missing dates", async () => {
+  const { recurringAnalysis } = await import("../src/recurring.ts");
+  const plan = { kind: "recurring", description: "Service", amount: 10, currency: "USD", interval: "Monthly" };
+  const report = recurringAnalysis([
+    { ...plan, nextDue: "2027-01-31" },
+    { ...plan, nextDue: "2027-03-02", interval: "Annual" },
+    { ...plan, nextDue: "2027-01-30" }, plan,
+    { ...plan, currency: "SYP", interval: "30 days", nextDue: "2027-01-31", amountEstimated: true },
+  ], "2027-01-31");
+  assert.equal(report.renewalCount, 3);
+  assert.deepEqual(report.next30Days, [
+    { currency: "USD", amount: 20, estimated: false },
+    { currency: "SYP", amount: 10, estimated: true },
+  ]);
+  assert.equal(report.pastDueOnce[0].amount, 10);
+  assert.equal(report.undatedCount, 1);
+  assert.equal(report.annualBudget[0].amount, 370);
+});

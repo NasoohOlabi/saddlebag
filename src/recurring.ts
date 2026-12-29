@@ -27,3 +27,36 @@ export function monthlyTotals(plans: Recurring[]) {
   }
   return Array.from(sums, ([currency, value]) => ({ currency, amount: Math.round(value * 100) / 100 }));
 }
+
+export function recurringAnalysis(plans: Recurring[], asOf: string) {
+  const end = new Date(asOf);
+  end.setUTCDate(end.getUTCDate() + 30);
+  const until = end.toISOString().slice(0, 10);
+  const renewals: Recurring[] = [];
+  for (const plan of plans) {
+    // A stale date needs confirmation before we project more renewals.
+    if (!plan.nextDue || plan.nextDue < asOf) continue;
+    let current = plan;
+    while (current.nextDue && current.nextDue < until) {
+      renewals.push(current);
+      current = advance(current, current.nextDue);
+    }
+  }
+  const pastDue = plans.filter(p => p.nextDue && p.nextDue < asOf);
+  const undated = plans.filter(p => !p.nextDue);
+  function totals(rows: Recurring[], factor: (p: Recurring) => number) {
+    return [...new Set(rows.map(p => p.currency))].map(currency => {
+      const group = rows.filter(p => p.currency === currency);
+      const amount = group.reduce((sum, p) => sum + p.amount * factor(p), 0);
+      return { currency, amount: Math.round(amount * 100) / 100, estimated: group.some(p => p.amountEstimated) };
+    });
+  }
+  return {
+    asOf, untilExclusive: until, renewalCount: renewals.length,
+    next30Days: totals(renewals, () => 1),
+    pastDueCount: pastDue.length, pastDueOnce: totals(pastDue, () => 1),
+    undatedCount: undated.length,
+    monthlyBudget: monthlyTotals(plans),
+    annualBudget: totals(plans, p => p.interval === "Annual" ? 1 : 12),
+  };
+}

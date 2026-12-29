@@ -40,6 +40,18 @@ export async function readLedger(): Promise<Backup> {
   };
 }
 
+export async function saveDrafts(rows: Backup["entries"]) {
+  const db = await open();
+  await db.withExclusiveTransactionAsync(async tx => {
+    for (const row of rows) {
+      const data = JSON.stringify(entry.parse(row.entry));
+      await tx.runAsync("INSERT OR IGNORE INTO entries (id, data) VALUES (?, ?)", row.id, data);
+      const saved = await tx.getFirstAsync<{ data: string }>("SELECT data FROM entries WHERE id=?", row.id);
+      if (saved?.data !== data) throw new Error("Could not verify the saved entry.");
+    }
+  });
+}
+
 export async function saveEntry(value: Entry, id?: string) {
   const db = await open();
   const data = JSON.stringify(entry.parse(value));

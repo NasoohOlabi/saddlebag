@@ -8,7 +8,7 @@
     ],
     "icon": "./assets/icon.png",
     "android": {
-      "package": "com.nasooholabi.saddlebag",
+      "package": "com.nasooholabi.saddlebag.stable",
       "allowBackup": false,
       "permissions": ["android.permission.INTERNET"],
       "blockedPermissions": [
@@ -19,6 +19,9 @@
     },
     "plugins": [
       "expo-sqlite",
+      "expo-speech-recognition",
+      "expo-image-picker",
+      ["expo-audio", { "enableBackgroundPlayback": false }],
       ["expo-sharing", { "android": { "enabled": true, "singleShareMimeTypes": ["text/plain", "image/*"] } }],
       "./scripts/with-capture.cjs",
       "./scripts/with-windows-cmake.cjs"

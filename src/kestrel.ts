@@ -1,7 +1,31 @@
+import { gzipSync, strToU8 } from "fflate";
 import { z } from "zod";
 
 const origin = "https://kestrel-667f9182.up.railway.app";
 export const responsesUrl = origin + "/v1/responses";
+
+// Expo fetch sends raw ArrayBuffers. Avoid copying large photos unless the view has unused bytes.
+function uploadBuffer(bytes: Uint8Array) {
+  return bytes.buffer instanceof ArrayBuffer && bytes.buffer.byteLength === bytes.byteLength
+    ? bytes.buffer : bytes.slice().buffer;
+}
+
+export function postResponses({ token, signal, request }: { token: string; signal: AbortSignal; request: typeof fetch },
+  payload: object) {
+  const json = JSON.stringify(payload);
+  const bytes = strToU8(json);
+  const gzip = gzipSync(bytes, { level: 6, mtime: 0 });
+  const useGzip = gzip.byteLength + "Content-Encoding: gzip\r\n".length < bytes.byteLength;
+  return request(responsesUrl, {
+    method: "POST", signal,
+    headers: {
+      Authorization: "Bearer " + token, "Content-Type": "application/json", Prefer: "return=minimal",
+      ...(useGzip && { "Content-Encoding": "gzip" }),
+    },
+    body: useGzip ? uploadBuffer(gzip) : json,
+  });
+}
+
 const grant = z.object({
   access_token: z.string().regex(/^[A-Za-z0-9._-]+$/),
   expires_in: z.number().int().min(10).max(900).optional(),

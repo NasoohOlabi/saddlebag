@@ -10,14 +10,14 @@ Saddlebag is a personal Android ledger built with Expo and React Native. SQLite 
 - **S Pen** — long-press the single Saddlebag app icon and choose Scratch, or tap Scratch inside the app. The separate Scratch launcher for Air Command has been removed.
 - **Widget** — long-press the home screen and find Saddlebag in Widgets. The three actions show no balances.
 - **Recents** — Android 13 and later hide the app preview automatically.
-- **App lock** — enable in More → Settings to automatically prompt for strong biometrics or your device credential when opening or returning to Saddlebag. If you cancel, tap **Unlock** to retry. This is a screen lock. It does not encrypt the ledger. Keep a device credential enrolled.
-- **Daily reminder** — enable in More → Settings and allow notifications. Android schedules a local reminder around 8 PM with no balances or transaction details. Delivery can vary with power management.
+- **App lock** — enable in Settings to automatically prompt for strong biometrics or your device credential on launch or after 1 minute in the background. If you cancel, tap **Unlock** to retry. This is a screen lock. It does not encrypt the ledger. Keep a device credential enrolled.
+- **Daily reminder** — enable in Settings and allow notifications. Android schedules a local reminder around 8 PM with no balances or transaction details. Delivery can vary with power management.
 
 ## Scratch
 
-Tap **Scratch** beside chat on any main tab. Write on the pad with a pen or finger, type a note, or attach one receipt image. **Save** opens a blank pad. Back also saves changes. Scroll down to reopen saved notes. Images are stored as private JPEG copies up to 2400 pixels on the longest side. Scratch notes and images stay on this phone and are excluded from ledger exports. Uninstalling removes them.
+Tap **Scratch** beside chat on any ledger tab. Write on the pad with a pen or finger, type a note, or attach one receipt image. **Save** opens a blank pad. Back also saves changes. Scroll down to reopen saved notes. Images are stored as private JPEG copies up to 2400 pixels on the longest side. Scratch notes and images stay on this phone and are excluded from ledger exports. Uninstalling removes them.
 
-Under **More → Settings → Scratch OCR model**, tap **GPT-6 Luna** (default) or **GPT-6.1 Terra**. The choice saves immediately on this phone and applies to handwriting and receipts. Scratch never switches automatically. Chat and text-only drafts are unchanged.
+Under **Settings → Scratch OCR model**, tap **GPT-6 Luna** (default) or **GPT-6.1 Terra**. The choice saves immediately on this phone and applies to handwriting and receipts. Scratch never switches automatically. Chat and text-only drafts are unchanged.
 
 **Parse with AI** asks before sending the selected note, its capture date and time, handwriting and image through Kestrel to OpenAI. API charges apply. Edit the transcription directly and tap **Save changes** or Back. Editing clears the proposed transaction. **Draft from transcription** sends only the corrected text and capture timestamp through Kestrel to OpenAI. **Parse with AI** replaces the transcription from the original inputs. Changes to a posted note leave the ledger untouched. Missing dates default to the capture date. Fill in missing details and check the amount, currency and date before saving. A note can post one transaction. Deleting a note leaves posted entries intact.
 
@@ -33,11 +33,17 @@ Select an account from previous transactions and cash counts, or choose **+ New 
 
 ## Optional OpenAI assistant
 
-Tap the floating chat button above the navigation bar on any main tab. Back returns to the same tab and scroll position. Open the gear in chat or **More → Settings** and choose **Sign in to Kestrel**. Complete sign-in in your browser and return to Saddlebag. Chat uses GPT-5.4 mini through Kestrel. API charges apply. The ledger works offline without signing in.
+Tap the floating chat button above the navigation bar on any ledger tab. Back returns to the same tab and scroll position. Open the gear in chat or **Settings** and choose **Sign in to Kestrel**. Complete sign-in in your browser and return to Saddlebag. Choose GPT-5.4 mini (default), GPT-6 Luna or GPT-6.1 Terra and low, medium (default) or high reasoning. These settings apply to the next chat message on this device. Unmarked transaction amounts default to new Syrian pounds. Specify dollars or old Syrian pounds explicitly. API charges apply. The ledger works offline without signing in.
 
-The phone runs the tool loop. It can look up balances, monthly cash flow, transactions, gold, pending income and the latest saved exchange rate. It can draft one new entry at a time. Review it in the editor and tap **Save entry** to write it. Saving or explicitly discarding a draft adds a confirmation to recent chat so the assistant can acknowledge the outcome. The confirmation contains no entry details. Leaving the assistant discards unsaved drafts.
+The phone runs the tool loop. It can look up balances, monthly cash flow, transactions, gold, pending income and the latest saved exchange rate. Type an amount and purchase like `435 meat` to prepare a cash expense locally. Keep sending purchases, edit or discard individual drafts, then tap **Save all** to commit the group together. Pending drafts survive leaving chat. Ask the assistant to fix missed purchases to reconcile recent shorthand against saved and pending transactions. Older messages lack dates, so check the suggested dates before approval.
 
-The last 40 chat messages are kept in local SQLite. **Clear chat** removes that history. Each request sends up to 12 recent messages and any requested tool results through Kestrel to OpenAI with `store: false`. Transaction searches return up to 30 matches. Notes and archived sheets are excluded from lookups. Chat and sign-in details are excluded from JSON exports.
+Use the camera button to take a photo or pick one from the gallery. Tap the microphone, select English or Arabic, and speak. Pause to finish or tap stop. Android's speech service may process audio online. Recognition and automatic stopping depend on your device and language support. Check or edit the text before sending. Removing audio keeps the editable text.
+
+Sending a photo runs Scratch's image transcription first, then sends the transcript with your message to chat. Both requests go through Kestrel to OpenAI and may incur charges. For example, attach a repair ticket and say ?I paid 30 dollars cash today, 20 still due.? Review the proposed payment before saving. Work details can go in the transaction description or note. This does not track outstanding debt separately.
+
+Chat keeps photos and supported voice recordings (Android 13+) in the app cache for replay while available. The chat model receives text, not the audio file. Leaving chat discards unsent attachments. Sent transcripts remain in chat history even if Android clears cached files.
+
+The last 40 chat messages are kept in local SQLite. **Clear chat** removes that history. Model requests include pending drafts without notes, up to 12 recent messages (40 for recovery and transfers) and any requested tool results through Kestrel to OpenAI with `store: false`. Transaction searches return up to 30 matches. Notes and archived sheets are excluded from lookups. Chat and sign-in details are excluded from JSON exports.
 
 Kestrel keeps the OpenAI key on the server. Saddlebag stores a revocable session in Android Keystore-backed SecureStore across launches. Sign out while online to revoke this installation and erase its token. If Kestrel rejects a session, sign in again. Older servers issue temporary tokens that stay in memory only. On launch, Saddlebag deletes the old local OpenAI key from SecureStore. This does not revoke the key at OpenAI.
 
@@ -45,13 +51,13 @@ Android uses browser OAuth with PKCE. The stable client `saddlebag` returns to `
 
 ## Back up or move a ledger
 
-Copy an existing Saddlebag JSON backup to your phone, open **More → Import JSON**, and select it. You can also import the original `{ entries, archives }` spreadsheet JSON. The app merges by entry ID and sheet name within each workbook. Existing records take priority, so importing the same backup twice keeps your edits and skips duplicates.
+Imports are handled through the agent. Stable keeps archived sheets in backups and omits the sheet browser.
 
-Use **More → Export JSON** to share a new backup. A backup includes the ledger and archived sheets. Keep the file private and save a copy before uninstalling. Android cloud backup is disabled. Exchange rates and gold quotes can be entered in Accounts and Gold.
+Use **Settings → Export backup** to share a new backup. A backup includes the ledger and archived sheets. Keep the file private and save a copy before uninstalling. Android cloud backup is disabled. Exchange rates and gold quotes can be entered in Accounts and Gold.
 
 ## Build on Windows
 
-Local builds use **Saddlebag Dev**, a purple bag with a turquoise code symbol, and a violet interface. GitHub releases use **Saddlebag**, the original orange bag and green interface. The package IDs and data stores remain separate.
+Use **Saddlebag** (stable) for everyday changes and phone testing. Stable uses the orange icon and green interface. Dev is retired by default. Its violet UI, separate storage, OAuth client and capture workflows remain available for explicit requests. To build Dev explicitly, set `SADDLEBAG_DEV=1` in a temporary shell with `SADDLEBAG_RELEASE` unset and run `npm run build:android -- --arm64`. The stable install command always selects stable.
 
 Use Node.js 24 and a JDK 17 toolchain. If Windows has several JDKs, set `JAVA_HOME` to JDK 17 in your build shell. Install Android SDK Platform-Tools, Android 37.0, Build Tools 36.0.0 and 37.0.0, NDK 27.1.12297006, and CMake 3.22.1. Configure `ANDROID_HOME` and add `$env:ANDROID_HOME\platform-tools` to your Path.
 
@@ -62,7 +68,7 @@ npm run typecheck
 npm run build:android -- --arm64
 ```
 
-The APK is at `android/app/build/outputs/apk/release/app-release.apk`. The JavaScript bundle is embedded, and Expo's debug signing configuration supports sideloading. Omit `--arm64` to build for the other default Android architectures too.
+The intermediate APK at `android/app/build/outputs/apk/release/app-release.apk` includes the JavaScript bundle. It still needs the stable signature before installation. On the local Windows machine, `npm run android` builds, signs, verifies, updates and launches stable using the private release files under `$HOME\.android\saddlebag-release`. Use `-SkipBuild` only with a fresh stable APK from the build above.
 
 ## Install over Wi-Fi
 
@@ -72,7 +78,7 @@ Connect the phone and PC to the same Wi-Fi. On Android 11 or later, open **Devel
 adb pair PHONE_IP:PAIRING_PORT
 adb devices -l
 adb connect PHONE_IP:DEBUG_PORT
-adb -s PHONE_IP:DEBUG_PORT install -r android/app/build/outputs/apk/release/app-release.apk
+npm run android -- -Serial PHONE_IP:DEBUG_PORT -SkipBuild
 ```
 
 If the phone connects automatically, skip `adb connect` and substitute the device serial from `adb devices -l` in the install command. See the [Android wireless debugging guide](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi).
