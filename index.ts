@@ -1,4 +1,5 @@
 import { restoreSession } from "./src/kestrel.ts";
+import { applicationId } from "expo-application";
 import { deleteItemAsync, getItem, setItem } from "expo-secure-store";
 import { Alert } from "react-native";
 import { registerRootComponent } from "expo";
@@ -9,7 +10,7 @@ try {
   restoreSession({
     read: () => getItem(sessionKey),
     write: token => setItem(sessionKey, token),
-  });
+  }, applicationId === "com.nasooholabi.saddlebag.stable");
 } catch {
   Alert.alert("Could not restore Kestrel sign-in", "Sign in again from Settings.");
 }

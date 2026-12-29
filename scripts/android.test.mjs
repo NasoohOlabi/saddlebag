@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { prebuildAndroid } from "./android-prebuild.mjs";
+import { assistantUrl, responsesUrl } from "../src/kestrel.ts";
+
+test("both model routes are covered by Android's one-shot upload interceptor", () => {
+  const native = readFileSync(new URL("./android/AssistantNetwork.kt", import.meta.url), "utf8");
+  for (const url of [assistantUrl, responsesUrl])
+    assert.ok(native.includes(JSON.stringify(new URL(url).pathname)), "missing replay protection for " + url);
+  assert.match(native, /override fun isOneShot\(\) = true/);
+});
 
 test("JS edits reuse Android while native changes and missing outputs regenerate it", t => {
   const root = mkdtempSync(join(tmpdir(), "saddlebag-test-"));

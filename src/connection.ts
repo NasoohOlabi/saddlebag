@@ -49,7 +49,7 @@ async function connected(network: Connectivity, signal: AbortSignal, waiting: (v
   }
 }
 
-// There is no replay key on /v1/responses. A lost reply can still be billed.
+// Compression bases are not replay keys. A lost reply can still be billed.
 // Wait *before* each upload, and let the user retry ambiguous failures.
 export function connectedRequest(network: Connectivity, signal: AbortSignal,
   waiting: (value: boolean) => void, request = fetch): typeof fetch {

@@ -114,7 +114,8 @@ function Inference({ open, values, chat }: {
       {stable && <FastMode {...chat} />}
     </Group>
     <Group title="Scratch">{choice("Scratch OCR model")}</Group>
-    <Text style={styles.note}>When you send a message, Kestrel forwards attached photos, recent chat and requested ledger details to OpenAI. API charges apply.</Text>
+    <Text style={styles.note}>When you send a message, Kestrel forwards attached photos, recent chat and requested ledger details to OpenAI. API charges apply.
+      {stable && " To reduce data use, Kestrel keeps up to 32 KiB of chat text in memory for up to two minutes."}</Text>
   </>;
 }
 

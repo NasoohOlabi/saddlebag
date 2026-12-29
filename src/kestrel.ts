@@ -1,17 +1,15 @@
 import { gzipSync, strToU8 } from "fflate";
 import { z } from "zod";
+import { AssistantLink, uploadBuffer } from "./assistant-link.ts";
+import { expandRequest, type AssistantRequest } from "./assistant-protocol.ts";
 
 const origin = "https://kestrel-667f9182.up.railway.app";
 export const responsesUrl = origin + "/v1/responses";
+export const assistantUrl = origin + "/v1/saddlebag/responses";
 
-// Expo fetch sends raw ArrayBuffers. Avoid copying large photos unless the view has unused bytes.
-function uploadBuffer(bytes: Uint8Array) {
-  return bytes.buffer instanceof ArrayBuffer && bytes.buffer.byteLength === bytes.byteLength
-    ? bytes.buffer : bytes.slice().buffer;
-}
+type RequestContext = { token: string; signal: AbortSignal; request: typeof fetch };
 
-export function postResponses({ token, signal, request }: { token: string; signal: AbortSignal; request: typeof fetch },
-  payload: object) {
+export function postResponses({ token, signal, request }: RequestContext, payload: object) {
   const json = JSON.stringify(payload);
   const bytes = strToU8(json);
   const gzip = gzipSync(bytes, { level: 6, mtime: 0 });
@@ -26,6 +24,18 @@ export function postResponses({ token, signal, request }: { token: string; signa
   });
 }
 
+export function postAssistant(context: RequestContext, payload: AssistantRequest) {
+  const { token, signal, request } = context;
+  const legacy = () => postResponses(context, expandRequest(payload));
+  if (!session?.link || token !== session.token) return legacy();
+  return session.link.post(payload, signal, (body, headers) => request(assistantUrl, {
+    method: "POST", signal, body,
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", ...headers },
+  }), legacy);
+}
+
+export function forgetChatBase() { session?.link?.clear(); }
+
 const grant = z.object({
   access_token: z.string().regex(/^[A-Za-z0-9._-]+$/),
   expires_in: z.number().int().min(10).max(900).optional(),
@@ -34,13 +44,13 @@ const grant = z.object({
 
 type Vault = { read(): string | null; write(token: string): void };
 let vault: Vault;
-export function restoreSession(storage: Vault) {
+export function restoreSession(storage: Vault, stable = true) {
   vault = storage;
   const token = storage.read();
-  session = token ? { token, expires: Infinity } : undefined;
+  session = token ? { token, expires: Infinity, link: stable ? new AssistantLink() : undefined } : undefined;
 }
 
-let session: { token: string; expires: number } | undefined;
+let session: { token: string; expires: number; link?: AssistantLink } | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 export function subscribe(listener: () => void) {
@@ -112,7 +122,7 @@ export async function authorize(dev: boolean, state: string, verifier: string, c
   }
   if (expires <= Date.now()) throw new Error("Expired token");
   clearTimeout(timer);
-  session = { token: result.access_token, expires };
+  session = { token: result.access_token, expires, link: dev ? undefined : new AssistantLink() };
   if (expires !== Infinity) timer = setTimeout(clearSession, expires - Date.now());
   listeners.forEach(fn => fn());
 }

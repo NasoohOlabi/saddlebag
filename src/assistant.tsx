@@ -3,7 +3,7 @@ import { describe, localDrafts, matchingEntry, preferencesForSend, restoreChat, 
 import * as Network from "expo-network";
 import { connectedRequest, OfflineError } from "./connection.ts";
 import { today } from "./format.ts";
-import { accessToken } from "./kestrel.ts";
+import { accessToken, forgetChatBase } from "./kestrel.ts";
 import { useSignedIn } from "./sign-in.ts";
 import Storage from "expo-sqlite/kv-store";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
@@ -190,6 +190,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
         try {
           const pending = outgoing.current;
           remember([], [], true);
+          forgetChatBase();
           if (pending) { forgetMedia(capture.media); capture.sent(); setText(""); }
           setError("");
         } catch { setError("Could not clear chat on this phone."); }

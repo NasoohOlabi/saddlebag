@@ -14,7 +14,9 @@ fun installAssistantNetwork(context: Context) {
         OkHttpClientProvider.createClientBuilder(context).addInterceptor { chain ->
             val request = chain.request()
             val body = request.body
-            if (request.method != "POST" || request.url.encodedPath != "/v1/responses" || body == null) {
+            val path = request.url.encodedPath
+            val modelRequest = path == "/v1/responses" || path == "/v1/saddlebag/responses"
+            if (request.method != "POST" || !modelRequest || body == null) {
                 return@addInterceptor chain.proceed(request)
             }
             val once = object : RequestBody() {
