@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { decodeBackup, encodeBackup } from "../src/backup.ts";
 import { cashFlowHistory, groupCashFlow } from "../src/cash-flow.ts";
+import { advance, monthlyTotals, schedules } from "../src/recurring.ts";
 import { summarize } from "../src/ledger.ts";
 import { transactionStamp } from "../src/format.ts";
 
@@ -35,6 +36,11 @@ test("web exports preserve original entries, archived sheets and cached gold pri
   assert.deepEqual({ entries, archives }, backup);
 });
 
+test("unsupported Android backups cannot fall through to spreadsheet import", () => {
+  const backup = { format: "saddlebag-android", version: 2, entries: [], archives: [sheet] };
+  assert.throws(() => decodeBackup(JSON.stringify(backup)), /unsupported/);
+});
+
 test("spreadsheet imports retain stable keys and malformed entries are rejected", () => {
   const backup = decodeBackup(JSON.stringify({ entries: [{ key: "stable", entry: sale }], archives: [] }));
   assert.equal(backup.entries[0].id, "import:stable");
@@ -53,8 +59,7 @@ test("cash flow and account balances convert old SYP while retaining estimates",
   assert.deepEqual(march.accounts.get("Cash"), { amount: 30, estimated: false });
 });
 
-test("recurring budgets survive backup without affecting balances", async () => {
-  const { monthlyTotals, schedules } = await import("../src/recurring.ts");
+test("recurring budgets survive backup without affecting balances", () => {
   const plan = { kind: "recurring", description: "Service", amount: 10, currency: "USD", interval: "Monthly" };
   const entries = [plan, { ...plan, amount: 35, interval: "Annual" },
     { ...plan, currency: "SYP", interval: "30 days" }].map((entry, i) => ({ id: String(i), entry }));
@@ -66,8 +71,7 @@ test("recurring budgets survive backup without affecting balances", async () => 
   assert.throws(() => decodeBackup(encodeBackup({ entries: [{ id: "bad", entry: { ...plan, amount: -1 } }], archives: [] })));
 });
 
-test("renewals retain month-end anchors and distinguish 30 days from monthly", async () => {
-  const { advance } = await import("../src/recurring.ts");
+test("renewals retain month-end anchors and distinguish 30 days from monthly", () => {
   const plan = { interval: "Monthly", nextDue: "2026-01-31" };
   const feb = advance(plan, "2026-01-28");
   assert.equal(feb.lastPaid, "2026-01-28");

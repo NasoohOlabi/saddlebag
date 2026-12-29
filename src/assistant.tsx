@@ -25,8 +25,8 @@ const prompts = [
   ["diamond-outline", "Compare my gold value with its cost"],
 ] as const;
 
-export function Assistant({ records, settings, save, back }: {
-  records: EntryRecord[]; settings: () => void; save: (rows: EntryRecord[]) => Promise<void>; back: () => void;
+export function Assistant({ records, initialText, settings, save, back }: {
+  records: EntryRecord[]; initialText: string; settings: (text: string) => void; save: (rows: EntryRecord[]) => Promise<void>; back: () => void;
 }) {
   const [initial] = useState(() => {
     try { return { ...restoreChat(Storage.getItemSync(history), records), error: "" }; }
@@ -34,7 +34,7 @@ export function Assistant({ records, settings, save, back }: {
   });
   const [messages, setMessages] = useState(initial.messages);
   const ready = useSignedIn();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [drafts, setDrafts] = useState(initial.drafts);
   const [editing, setEditing] = useState<EntryRecord>();
   const [busy, setBusy] = useState(false);
@@ -140,8 +140,8 @@ export function Assistant({ records, settings, save, back }: {
         onPress={clear} style={chat.control}>
         <Ionicons name="trash-outline" size={20} color={busy ? color.line : color.muted} />
       </Pressable>}
-      <Pressable accessibilityRole="button" accessibilityLabel="Settings" disabled={busy || capturing} onPress={settings} style={chat.control}>
-        <Ionicons name="settings-outline" size={22} color={busy ? color.line : color.ink} />
+      <Pressable accessibilityRole="button" accessibilityLabel="Settings" disabled={busy || capturing} onPress={() => settings(text)} style={chat.control}>
+        <Ionicons name="settings-outline" size={22} color={busy || capturing ? color.line : color.ink} />
       </Pressable>
     </View>
     <ScrollView ref={scroll} style={ui.fill} contentContainerStyle={chat.thread}
@@ -152,7 +152,7 @@ export function Assistant({ records, settings, save, back }: {
         <Text style={chat.headline}>How can I help?</Text>
         <Text style={chat.intro}>{ready === false ? "Sign in to Kestrel to ask about spending, balances and gold." :
           "Explore your finances or draft a new entry."}</Text>
-        {ready === false ? <Pressable accessibilityRole="button" onPress={settings} style={chat.primary}>
+        {ready === false ? <Pressable accessibilityRole="button" onPress={() => settings(text)} style={chat.primary}>
           <Ionicons name="key-outline" size={19} color={color.paper} />
           <Text style={chat.action}>Sign in via Settings</Text>
         </Pressable> : <View style={chat.prompts}>
@@ -192,7 +192,7 @@ export function Assistant({ records, settings, save, back }: {
       </View>}
     </ScrollView>
     <View style={chat.footer}>
-      {!!error && <Text accessibilityLiveRegion="polite" style={chat.error}>{error}</Text>}
+      {!!error && <Text accessibilityLiveRegion="polite" style={ui.error}>{error}</Text>}
       {!busy && <Attachments media={capture.media} remove={capture.remove} />}
       {capture.listening && <Text style={ui.label} numberOfLines={2}>{capture.partial || "Listening..."}</Text>}
       <View style={[chat.composer, focused && { borderColor: color.green }]}>
@@ -259,5 +259,4 @@ const chat = StyleSheet.create({
   send: { width: 36, height: 36, marginVertical: 6, borderRadius: 18, backgroundColor: color.green,
     alignItems: "center", justifyContent: "center" },
   notice: { textAlign: "center", fontSize: 12, lineHeight: 16, color: color.muted, paddingHorizontal: 10 },
-  error: ui.error,
 });

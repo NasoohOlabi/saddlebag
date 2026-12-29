@@ -39,7 +39,7 @@ The phone runs the tool loop. It can look up balances, monthly cash flow, transa
 
 Use the camera button to take a photo or pick one from the gallery. Tap the microphone, select English or Arabic, and speak. Pause to finish or tap stop. Android's speech service may process audio online. Recognition and automatic stopping depend on your device and language support. Check or edit the text before sending. Removing audio keeps the editable text.
 
-Sending a photo runs Scratch's image transcription first, then sends the transcript with your message to chat. Both requests go through Kestrel to OpenAI and may incur charges. For example, attach a repair ticket and say ?I paid 30 dollars cash today, 20 still due.? Review the proposed payment before saving. Work details can go in the transaction description or note. This does not track outstanding debt separately.
+Sending a photo runs Scratch's image transcription first, then sends the transcript with your message to chat. Both requests go through Kestrel to OpenAI and may incur charges. For example, attach a repair ticket and say “I paid 30 dollars cash today, 20 still due.” Review the proposed payment before saving. Work details can go in the transaction description or note. This does not track outstanding debt separately.
 
 Chat keeps photos and supported voice recordings (Android 13+) in the app cache for replay while available. The chat model receives text, not the audio file. Leaving chat discards unsent attachments. Sent transcripts remain in chat history even if Android clears cached files.
 
@@ -59,6 +59,8 @@ Use **Settings → Export backup** to share a new backup. A backup includes the 
 
 Use **Saddlebag** (stable) for everyday changes and phone testing. Stable uses the orange icon and green interface. Dev is retired by default. Its violet UI, separate storage, OAuth client and capture workflows remain available for explicit requests. To build Dev explicitly, set `SADDLEBAG_DEV=1` in a temporary shell with `SADDLEBAG_RELEASE` unset and run `npm run build:android -- --arm64`. The stable install command always selects stable.
 
+After installing dependencies, run `node scripts/check-variants.mjs` to inspect both Expo configurations in one pass. It checks package IDs, distinct launcher names and icon files without regenerating `android/`. Use the built APK to verify the merged manifest and signing certificate.
+
 Use Node.js 24 and a JDK 17 toolchain. If Windows has several JDKs, set `JAVA_HOME` to JDK 17 in your build shell. Install Android SDK Platform-Tools, Android 37.0, Build Tools 36.0.0 and 37.0.0, NDK 27.1.12297006, and CMake 3.22.1. Configure `ANDROID_HOME` and add `$env:ANDROID_HOME\platform-tools` to your Path.
 
 ```powershell
@@ -68,7 +70,11 @@ npm run typecheck
 npm run build:android -- --arm64
 ```
 
-The intermediate APK at `android/app/build/outputs/apk/release/app-release.apk` includes the JavaScript bundle. It still needs the stable signature before installation. On the local Windows machine, `npm run android` builds, signs, verifies, updates and launches stable using the private release files under `$HOME\.android\saddlebag-release`. Use `-SkipBuild` only with a fresh stable APK from the build above.
+On a memory-constrained machine, run `npm run build:android -- --arm64 --low-memory`. This limits Gradle and Metro to one worker each and may take longer. Build Dev and stable one at a time because they share the generated Android directory.
+
+The intermediate APK at `android/app/build/outputs/apk/release/app-release.apk` includes the JavaScript bundle. It still needs the stable signature before installation. On the local Windows machine, `npm run android` builds, signs, verifies, updates and launches stable using the private release files under `$HOME\.android\saddlebag-release`. Use `-SkipBuild` only with a fresh stable APK from the build above. Omit `--arm64` to build for the other default Android architectures too.
+
+For repeated TypeScript edits, run `npm run typecheck -- --watch` once and wait for the error count after each save. Stop it with Ctrl+C before the final `npm run typecheck` so only one compiler writes the cache. One-off checks reuse `node_modules/.cache/saddlebag.tsbuildinfo` until you reinstall with `npm ci`.
 
 ## Install over Wi-Fi
 

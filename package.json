@@ -11,8 +11,8 @@
   "scripts": {
     "start": "expo start",
     "android": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install-stable.ps1",
-    "typecheck": "tsc --noEmit",
-    "test": "node --test scripts/ledger.test.mjs scripts/agent.test.mjs",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/saddlebag.tsbuildinfo",
+    "test": "node --test scripts/ledger.test.mjs scripts/agent.test.mjs scripts/archives.test.mjs",
     "build:android": "expo prebuild --platform android --no-install && node scripts/build-android.mjs"
   },
   "dependencies": {

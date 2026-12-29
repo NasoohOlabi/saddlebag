@@ -74,7 +74,7 @@ function cents(value: number) {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
-export function summarize(records: EntryRecord[], marketQuotes: z.infer<typeof goldQuote>[] = []) {
+export function summarize(records: EntryRecord[]) {
   const balances = new Map<string, Extract<Entry, { kind: "balance" }>>();
   const quotes = new Map<string, Extract<Entry, { kind: "quote" }>>();
   const book = new Map<string, { account: string; currency: "USD" | "SYP"; amount: number; includesEstimate?: true }>();
@@ -98,9 +98,6 @@ export function summarize(records: EntryRecord[], marketQuotes: z.infer<typeof g
         ...(entry.amountEstimated || previous?.includesEstimate ? { includesEstimate: true } : {}),
       });
     }
-  }
-  for (const quote of marketQuotes) {
-    if ((quotes.get(quote.karat)?.date ?? "") < quote.date) quotes.set(quote.karat, quote);
   }
   for (const { entry, id } of records) {
     if (entry.kind !== "gold") continue;

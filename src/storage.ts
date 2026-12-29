@@ -30,14 +30,30 @@ function open() {
   return database;
 }
 
-export async function readLedger(): Promise<Backup> {
+export async function readEntries(): Promise<Backup["entries"]> {
   const db = await open();
   const entries = await db.getAllAsync<{ id: string; data: string }>("SELECT id, data FROM entries ORDER BY rowid DESC");
+  return entries.map(({ id, data }) => ({ id, entry: entry.parse(JSON.parse(data)) }));
+}
+
+export type SheetInfo = { workbook: string; tab: string; rowCount: number };
+
+export async function listSheets() {
+  return (await open()).getAllAsync<SheetInfo>(
+    "SELECT workbook, tab, json_array_length(data, '$.rows') AS rowCount FROM archives ORDER BY workbook, tab");
+}
+
+export async function readSheet({ workbook, tab }: SheetInfo) {
+  const row = await (await open()).getFirstAsync<{ data: string }>(
+    "SELECT data FROM archives WHERE workbook = ? AND tab = ?", workbook, tab);
+  if (!row) throw new Error("Missing archive");
+  return archive.parse(JSON.parse(row.data));
+}
+
+export async function readArchives() {
+  const db = await open();
   const archives = await db.getAllAsync<{ data: string }>("SELECT data FROM archives ORDER BY workbook, tab");
-  return {
-    entries: entries.map(({ id, data }) => ({ id, entry: entry.parse(JSON.parse(data)) })),
-    archives: archives.map(({ data }) => archive.parse(JSON.parse(data))),
-  };
+  return archives.map(({ data }) => archive.parse(JSON.parse(data)));
 }
 
 export async function saveDrafts(rows: Backup["entries"]) {
@@ -121,8 +137,14 @@ export async function mergeBackup(backup: Backup) {
   let added = 0;
   let imported = 0;
   await db.withExclusiveTransactionAsync(async transaction => {
-    for (const { id, entry } of backup.entries.toReversed()) {
-      const result = await transaction.runAsync("INSERT OR IGNORE INTO entries (id, data) VALUES (?, ?)", id, JSON.stringify(entry));
+    // Keep oldest-first insertion and cap each native call at 200 bound values.
+    const batchSize = 100;
+    for (let end = backup.entries.length; end > 0; end -= batchSize) {
+      const batch = backup.entries.slice(Math.max(0, end - batchSize), end).reverse();
+      const values = batch.map(() => "(?, ?)").join(", ");
+      const result = await transaction.runAsync(
+        `INSERT OR IGNORE INTO entries (id, data) VALUES ${values}`,
+        batch.flatMap(({ id, entry }) => [id, JSON.stringify(entry)]));
       added += result.changes;
     }
     for (const sheet of backup.archives) {

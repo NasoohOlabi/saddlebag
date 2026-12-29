@@ -15,11 +15,11 @@ import type { ScratchNote } from "./storage.ts";
 import { money, today } from "./format.ts";
 import { Accounts, Gold } from "./holdings.tsx";
 import { summarize, type Archive, type Entry } from "./ledger.ts";
-import { Overview, Pending, TransactionItem } from "./overview.tsx";
+import { Overview, Pending, TransactionItem, type TransactionRow } from "./overview.tsx";
 import { applicationId } from "expo-application";
 import { RecurringPayments } from "./payments.tsx";
 import { monthlyTotals, schedules } from "./recurring.ts";
-import { saveDrafts, payRecurring, deleteEntry, mergeBackup, readLedger, saveEntry } from "./storage.ts";
+import { saveDrafts, payRecurring, deleteEntry, listSheets, mergeBackup, readArchives, readEntries, readSheet, saveEntry, type SheetInfo } from "./storage.ts";
 import { appName, Button, Choices, color, Field, Section, ui } from "./ui.tsx";
 
 const tabs = [
@@ -60,7 +60,12 @@ function LegacyRecurringPayments({ records, edit }: { records: Backup["entries"]
   </Section>;
 }
 
-const empty: Backup = { entries: [], archives: [] };
+const empty: Backup["entries"] = [];
+
+function transactionText({ entry }: TransactionRow) {
+  return [entry.description, entry.account, entry.date, entry.note, entry.category, entry.amount, money(entry.currency, entry.amount)]
+    .join(" ").toLowerCase();
+}
 
 function ArchiveSheet({ sheet }: { sheet: Archive }) {
   const columns = Math.max(1, ...sheet.rows.map(row => row.length));
@@ -73,26 +78,62 @@ function ArchiveSheet({ sheet }: { sheet: Archive }) {
   </ScrollView>;
 }
 
+function ImportedSheets({ select }: { select: (info: SheetInfo) => void }) {
+  const [sheets, setSheets] = useState<SheetInfo[] | null>();
+  useEffect(() => {
+    let active = true;
+    void listSheets().then(rows => { if (active) setSheets(rows); })
+      .catch(() => { if (active) setSheets(null); });
+    return () => { active = false; };
+  }, []);
+  if (sheets === undefined) return <ActivityIndicator accessibilityLabel="Listing sheets" />;
+  if (!sheets) return <Text style={ui.error}>Couldn’t list imported sheets. Reopen More to try again.</Text>;
+  return <Section title="Imported sheets">
+    {!sheets.length && <Text style={ui.muted}>Sheets from your backup appear here after import.</Text>}
+    {sheets.map(item => <Pressable key={JSON.stringify([item.workbook, item.tab])} accessibilityRole="button"
+      onPress={() => select(item)} style={[ui.between, styles.archiveButton]}>
+      <View style={ui.fill}><Text style={ui.label}>{item.tab}</Text><Text style={ui.muted}>{item.workbook} · {item.rowCount} rows</Text></View>
+      <Ionicons name="chevron-forward" size={19} color={color.green} />
+    </Pressable>)}
+  </Section>;
+}
+
+function OpenSheet({ info }: { info: SheetInfo }) {
+  const [sheet, setSheet] = useState<Archive | null>();
+  useEffect(() => {
+    let active = true;
+    void readSheet(info).then(value => { if (active) setSheet(value); })
+      .catch(() => { if (active) setSheet(null); });
+    return () => { active = false; };
+  }, [info]);
+  if (sheet === undefined) return <ActivityIndicator accessibilityLabel="Opening sheet" />;
+  if (!sheet) return <Text style={ui.error}>Couldn’t open this sheet. Go back and try again.</Text>;
+  return <ArchiveSheet sheet={sheet} />;
+}
+
 function LedgerApp() {
-  const [backup, setBackup] = useState<Backup>();
+  const [entries, setEntries] = useState<Backup["entries"]>();
+  const [archiveRevision, setArchiveRevision] = useState(0);
   const [tab, setTab] = useState<Tab>("Overview");
   const [scratch, setScratch] = useState<boolean | ScratchNote>(false);
   const gated = useContext(Locked);
   const [pending, setPending] = useState<Array<SharePayload | "scratch" | "expense" | "chat">>([]);
   const [receiving, setReceiving] = useState(false);
+  const [chatText, setChatText] = useState("");
   const [page, setPage] = useState<"Assistant" | "Settings" | "Chat settings">();
-  const [sheet, setSheet] = useState<Archive>();
+  useEffect(() => { if (page !== "Chat settings") setChatText(""); }, [page]);
+  const [sheet, setSheet] = useState<SheetInfo>();
   const [edit, setEdit] = useState<EditRequest>();
   const [query, setQuery] = useState("");
   const [account, setAccount] = useState("");
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const locked = useRef(false);
-  const data = backup ?? empty;
+  const data = entries ?? empty;
 
   async function load() {
     setLoadError(false);
-    try { setBackup(await readLedger()); }
+    try { setEntries(await readEntries()); }
     catch { setLoadError(true); }
   }
 
@@ -119,7 +160,7 @@ function LedgerApp() {
 
   useEffect(() => {
     const action = pending[0];
-    if (!action || gated || !backup || busy || receiving) return;
+    if (!action || gated || !entries || busy || receiving) return;
     if (edit || scratch || page) {
       if ((scratch && action === "scratch") || (page === "Assistant" && action === "chat")) {
         setPending(queue => queue.slice(1));
@@ -139,7 +180,7 @@ function LedgerApp() {
         .catch(() => Alert.alert("Couldn’t import the share", "Try sharing a single image or plain text."))
         .finally(() => setReceiving(false));
     }
-  }, [pending, gated, backup, busy, edit, scratch, page, receiving]);
+  }, [pending, gated, entries, busy, edit, scratch, page, receiving]);
   useEffect(() => {
     const handler = BackHandler.addEventListener("hardwareBackPress", () => {
       if (page) { setPage(page === "Chat settings" ? "Assistant" : undefined); return true; }
@@ -188,6 +229,7 @@ function LedgerApp() {
         try { incoming = decodeBackup(await file.text()); }
         finally { if (file.exists) file.delete(); }
         const { added, imported } = await mergeBackup(incoming);
+        if (imported) setArchiveRevision(revision => revision + 1);
         await load();
         Alert.alert("Import complete", `Added ${added} ledger entries and ${imported} sheets.`);
       } catch {
@@ -197,13 +239,14 @@ function LedgerApp() {
   }
 
   function exportFile() {
-    if (!backup) return;
+    if (!entries) return;
     void run(async () => {
       try {
         if (!await isAvailableAsync()) throw new Error("Sharing is unavailable");
+        const archives = await readArchives();
         const file = new File(Paths.cache, `saddlebag-${today()}.json`);
         file.create({ overwrite: true });
-        file.write(encodeBackup(backup));
+        file.write(encodeBackup({ entries, archives }));
         await shareAsync(file.uri, { mimeType: "application/json", dialogTitle: "Export Saddlebag backup" });
       } catch {
         Alert.alert("Couldn’t share the backup", "Please try sharing the backup again.");
@@ -211,14 +254,22 @@ function LedgerApp() {
     });
   }
 
-  const summary = useMemo(() => summarize(data.entries), [data]);
-  const transactions = useMemo(() => data.entries.flatMap(({ id, entry }) => entry.kind === "transaction" ? [{ id, entry }] : [])
+  const summary = useMemo(() => summarize(data), [data]);
+  const transactions = useMemo(() => data.flatMap(({ id, entry }) => entry.kind === "transaction" ? [{ id, entry }] : [])
     .sort((a, b) => b.entry.date.localeCompare(a.entry.date) || (b.entry.time ?? "").localeCompare(a.entry.time ?? "")), [data]);
   const accountNames = useMemo(() => [...new Set(transactions.map(row => row.entry.account))].sort(), [transactions]);
-  const search = query.trim().toLowerCase();
-  const visible = transactions.filter(({ entry }) => (!account || entry.account === account) &&
-    [entry.description, entry.account, entry.date, entry.note, entry.category, entry.amount, money(entry.currency, entry.amount)]
-      .join(" ").toLowerCase().includes(search));
+  const activeAccount = tab === "Transactions" ? account : "";
+  const candidates = useMemo(() => activeAccount
+    ? transactions.filter(({ entry }) => entry.account === activeAccount)
+    : transactions, [transactions, activeAccount]);
+  const search = tab === "Transactions" ? query.trim().toLowerCase() : "";
+  const searching = search.length > 0;
+  // Keep short search strings across keystrokes without retaining copies of long notes.
+  const searchText = useMemo(() => searching ? candidates.map(row =>
+    (row.entry.note?.length ?? 0) <= 256 ? transactionText(row) : undefined) : undefined, [candidates, searching]);
+  const visible = useMemo(() => searchText
+    ? candidates.filter((row, index) => (searchText[index] ?? transactionText(row)).includes(search))
+    : candidates, [candidates, searchText, search]);
   const primary = tab === "Gold" ? { label: "Add gold", kind: "gold" as const } :
     tab === "Accounts" ? { label: "Count cash", kind: "balance" as const } : { label: "Add transaction", kind: "transaction" as const };
 
@@ -240,20 +291,20 @@ function LedgerApp() {
       </View>
       {sheet ? <Button label="Back to sheets" variant="secondary" onPress={() => setSheet(undefined)} /> :
         tab === "More" ? <Button label="Settings" variant="secondary" onPress={() => setPage("Settings")} /> :
-        backup && <Button label={primary.label} onPress={() => setEdit({ kind: primary.kind, account: tab === "Transactions" ? account : undefined })} />}
+        entries && <Button label={primary.label} onPress={() => setEdit({ kind: primary.kind, account: tab === "Transactions" ? account : undefined })} />}
     </View>}
     <View style={ui.fill}>
     {loadError ? <View style={styles.content}><Text style={ui.error}>Couldn’t open the local ledger.</Text>
-      <Button label="Retry" variant="secondary" onPress={() => void load()} /></View> : !backup ?
-      <ActivityIndicator accessibilityLabel="Opening ledger" style={ui.fill} color={color.green} /> : sheet ? <ArchiveSheet sheet={sheet} /> :
+      <Button label="Retry" variant="secondary" onPress={() => void load()} /></View> : !entries ?
+      <ActivityIndicator accessibilityLabel="Opening ledger" style={ui.fill} color={color.green} /> : sheet ? <OpenSheet info={sheet} /> :
       tab === "Settings" ? <Settings exportBackup={exportFile} exporting={busy} /> :
       tab === "Transactions" ? <FlatList data={visible} keyExtractor={row => row.id} keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content} ListHeaderComponent={<View style={ui.stack}>
           <View style={ui.between}><Text style={ui.title}>Activity</Text>
             <Button label="Add expected income" variant="secondary" onPress={() => setEdit({ kind: "pendingIncome" })} /></View>
-          {applicationId === "com.nasooholabi.saddlebag" ? <LegacyRecurringPayments records={data.entries} edit={setEdit} />
-            : <RecurringPayments records={data.entries} edit={setEdit} />}
-          <Pending entries={data.entries} onEdit={setEdit} />
+          {applicationId === "com.nasooholabi.saddlebag" ? <LegacyRecurringPayments records={data} edit={setEdit} />
+            : <RecurringPayments records={data} edit={setEdit} />}
+          <Pending entries={data} onEdit={setEdit} />
           <Field label="Search transactions" placeholder="Description, account, date or amount" value={query} onChangeText={setQuery} />
           {(accountNames.length > 0 || account) && <Choices label="Account filter"
             values={["", ...new Set([...(account ? [account] : []), ...accountNames])]} value={account}
@@ -262,27 +313,20 @@ function LedgerApp() {
         ListEmptyComponent={<Text style={ui.muted}>{transactions.length ? "No matching transactions." : "No transactions yet."}</Text>}
         renderItem={({ item }) => <TransactionItem row={item} onPress={() => setEdit({ kind: "transaction", record: item })} />} /> :
       <ScrollView key={tab} style={ui.fill} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {tab === "Overview" && <Overview entries={data.entries} summary={summary} rows={transactions} onEdit={setEdit}
+        {tab === "Overview" && <Overview entries={data} summary={summary} rows={transactions} onEdit={setEdit}
           viewTransactions={() => viewTransactions()} viewAccounts={() => setTab("Accounts")} />}
-        {tab === "Accounts" && <Accounts summary={summary} entries={data.entries} onEdit={setEdit} viewAccount={viewTransactions} />}
-        {tab === "Gold" && <Gold summary={summary} entries={data.entries} onEdit={setEdit} />}
+        {tab === "Accounts" && <Accounts summary={summary} entries={data} onEdit={setEdit} viewAccount={viewTransactions} />}
+        {tab === "Gold" && <Gold summary={summary} entries={data} onEdit={setEdit} />}
         {tab === "More" && <>
           <Section title="Ledger data">
             <Text style={ui.muted}>Your ledger is stored on this device. Export a JSON backup to move it to another phone.</Text>
             <View style={ui.wrap}><Button label="Import JSON" onPress={importFile} disabled={busy} />
               <Button label="Export JSON" variant="secondary" onPress={exportFile} disabled={busy} /></View>
           </Section>
-          <Section title="Imported sheets">
-            {!data.archives.length && <Text style={ui.muted}>Sheets from your backup appear here after import.</Text>}
-            {data.archives.map(item => <Pressable key={JSON.stringify([item.workbook, item.tab])} accessibilityRole="button"
-              onPress={() => setSheet(item)} style={[ui.between, styles.archiveButton]}>
-              <View style={ui.fill}><Text style={ui.label}>{item.tab}</Text><Text style={ui.muted}>{item.workbook} · {item.rows.length} rows</Text></View>
-              <Ionicons name="chevron-forward" size={19} color={color.green} />
-            </Pressable>)}
-          </Section>
+          <ImportedSheets key={archiveRevision} select={setSheet} />
         </>}
       </ScrollView>}
-      {backup && tab !== "Settings" && !sheet && !loadError && !page && <View style={styles.shortcuts}>
+      {entries && tab !== "Settings" && !sheet && !loadError && !page && <View style={styles.shortcuts}>
         <Pressable accessibilityRole="button" accessibilityLabel="Scratch"
           onPress={() => { Keyboard.dismiss(); setScratch(true); }} style={styles.scratchButton}>
           <Ionicons name="pencil" size={19} color={color.dark} />
@@ -303,16 +347,16 @@ function LedgerApp() {
       </View>
       <Text style={[styles.tabText, tab === title && { color: color.dark, fontWeight: "700" }]}>{title}</Text>
     </Pressable>)}</View>
-    {edit && <Editor records={data.entries} request={edit} saving={busy} close={() => setEdit(undefined)} save={persist} remove={remove} />}
+    {edit && <Editor records={data} request={edit} saving={busy} close={() => setEdit(undefined)} save={persist} remove={remove} />}
   </SafeAreaView>
   </View>
-  {page === "Assistant" && <Assistant records={data.entries} back={() => setPage(undefined)}
-    settings={() => setPage("Chat settings")} save={rows => {
+  {page === "Assistant" && <Assistant records={data} initialText={chatText} back={() => setPage(undefined)}
+    settings={text => { setChatText(text); setPage("Chat settings"); }} save={rows => {
       if (locked.current) return Promise.reject(new Error("Ledger is busy."));
       return run(async () => { await saveDrafts(rows); await load(); });
     }} />}
   {scratch && <Scratch initial={typeof scratch === "object" ? scratch : undefined}
-    records={data.entries} close={() => setScratch(false)} reload={load} />}
+    records={data} close={() => setScratch(false)} reload={load} />}
   {(page === "Settings" || page === "Chat settings") && <SafeAreaView style={[styles.screen, StyleSheet.absoluteFill]}>
     <Settings backLabel={page === "Chat settings" ? "Back to chat" : "Back to More"}
       back={() => setPage(page === "Chat settings" ? "Assistant" : undefined)} />
