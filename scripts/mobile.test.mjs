@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { gunzipSync } from "node:zlib";
 import { ask, chatPreferences, reviewMessage } from "../src/agent.ts";
-import { quickExpense, localDrafts, restoreChat } from "../src/chat-drafts.ts";
+import { quickExpense, localDrafts, preferencesForSend, restoreChat } from "../src/chat-drafts.ts";
 import { connectedRequest } from "../src/connection.ts";
 import { parseScratch } from "../src/scratch-ai.ts";
 
@@ -110,11 +110,50 @@ test("a local result stays on the phone and short explanations have only the rea
   }
 });
 
+test("Fast mode is opt-in for each chat model and applies across reads without changing reasoning", async () => {
+  for (const id of ["gpt-5.4-mini", "gpt-6-luna", "gpt-6.1-terra"]) {
+    for (const fast of [false, true]) {
+      const settings = chatPreferences(id, "high", fast);
+      let rounds = 0;
+      const response = await ask("key", [user("Check my latest purchases")], records, signal(), async (_, options) => {
+        const body = decode(options);
+        assert.equal(body.model, id);
+        assert.deepEqual(body.reasoning, { effort: "high" });
+        assert.equal(body.store, false);
+        assert.equal("service_tier" in body, fast);
+        if (fast) assert.equal(body.service_tier, "fast");
+        if (++rounds === 1) return result(call("lookup", { topic: "transactions" }));
+        return reply("Done");
+      }, settings);
+      assert.equal(rounds, 2);
+      assert.equal(response.content, "Done");
+    }
+  }
+});
+
+test("an interrupted turn keeps its original model, effort and price across restart", () => {
+  const normal = chatPreferences("gpt-6-luna", "low");
+  const fast = chatPreferences("gpt-6.1-terra", "high", true);
+  const next = { ...user("Review"), photo: "chat-abc.jpg" };
+  const restore = preferences => restoreChat(JSON.stringify({
+    messages: [], drafts: [], outgoing: { ...next, receipt: "USD 12", preferences },
+  }), []).outgoing;
+  for (const [first, current] of [[normal, fast], [fast, normal]]) {
+    assert.deepEqual(preferencesForSend(next, restore(first), current), first);
+    assert.deepEqual(preferencesForSend({ ...next, content: "Edited" }, restore(first), current), current);
+    assert.deepEqual(preferencesForSend({ ...next, photo: "chat-def.jpg" }, restore(first), current), current);
+    assert.deepEqual(preferencesForSend(next, undefined, current), current);
+  }
+  assert.equal(preferencesForSend(next, restore(undefined), fast).fast, false);
+  assert.deepEqual(preferencesForSend(next, restore(null), fast), fast);
+  assert.throws(() => restore({ ...fast, fast: "yes" }));
+});
+
 test("a dropped lookup response resumes at the failed round and only returns an unapproved draft", async () => {
   const retry = { calls: [] };
   const before = structuredClone(records);
   const messages = [user("Check my spending and prepare a draft.")];
-  const options = chatPreferences("gpt-6-luna", "low");
+  const options = chatPreferences("gpt-6-luna", "low", true);
   const run = request => ask("dummy", messages, records, signal(), request, options, [], retry);
   let attempts = 0, second;
   await assert.rejects(run(async (_, init) => {
@@ -129,6 +168,7 @@ test("a dropped lookup response resumes at the failed round and only returns an 
     attempts++;
     assert.deepEqual(decode(init), second);
     assert.deepEqual(second.reasoning, { effort: "low" });
+    assert.equal(second.service_tier, "fast");
     assert.equal(second.model, "gpt-6-luna");
     assert.equal(JSON.parse(second.input.at(-1).output).SYP[0].outgoing.amount, 15);
     return result(call("draft", { entry: transaction }));
@@ -156,6 +196,7 @@ test("receipt chat requests just the transcript, keeping OCR choice and uncertai
       const body = decode(options);
       assert.equal(body.model, "gpt-6.1-terra");
       assert.deepEqual(body.reasoning, { effort: "medium" });
+      assert.equal("service_tier" in body, false);
       assert.equal(body.input[0].content[1].detail, "high");
       assert.deepEqual(body.text.format.schema.required, ["transcript"]);
       assert.equal(body.text.format.schema.properties.transaction, undefined);

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { entry, transaction, type Entry, type EntryRecord } from "./ledger.ts";
 import { today, money } from "./format.ts";
-import type { Message } from "./agent.ts";
+import { chatModels, efforts, type Message } from "./agent.ts";
 import { localAnswer } from "./local-answers.ts";
 
 export const pending = z.array(z.object({ id: z.string().min(1), entry }));
@@ -10,8 +10,20 @@ const outgoingMessage = z.object({
   role: z.literal("user"), content: z.string(), date: z.iso.date(),
   photo: z.string().regex(/^chat-[a-f0-9-]+\.jpg$/).optional(), receipt: z.string().optional(),
   audio: z.union([audio, z.array(audio)]).optional(),
+  // Absent on older submissions. Null means the user edited the pending
+  // message, so the next Send should pick up the current chat settings.
+  preferences: z.object({ model: z.enum(chatModels), effort: z.enum(efforts), fast: z.boolean() }).nullish(),
 });
 export type Outgoing = z.infer<typeof outgoingMessage>;
+
+// Keep the price and model of a submitted message across restarts. A pending
+// message from before Fast mode never opted in to the higher rate.
+export function preferencesForSend(message: Outgoing, previous: Outgoing | undefined,
+  current: NonNullable<Outgoing["preferences"]>) {
+  if (!previous || previous.preferences === null || previous.content !== message.content || previous.photo !== message.photo)
+    return current;
+  return previous.preferences ?? { ...current, fast: false };
+}
 
 export function restoreChat(raw: string | null, records: EntryRecord[]) {
   const data = JSON.parse(raw ?? "[]");

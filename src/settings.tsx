@@ -1,11 +1,12 @@
 ﻿import Ionicons from "@expo/vector-icons/Ionicons";
+import { applicationId } from "expo-application";
 import Storage from "expo-sqlite/kv-store";
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { BackHandler, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { chatModels, efforts } from "./agent.ts";
 import { useDeviceSettings } from "./device.tsx";
 import { signOut } from "./kestrel.ts";
-import { effortKey, modelKey, readPreferences } from "./preferences.ts";
+import { effortKey, fastKey, modelKey, readPreferences } from "./preferences.ts";
 import { ocrModelKey, ocrModels, selectedOcr } from "./scratch-ai.ts";
 import { signIn, useSignedIn } from "./sign-in.ts";
 import { appName, Button, color, ui } from "./ui.tsx";
@@ -76,14 +77,41 @@ function ChoiceList({ picker, value, close }: { picker: Picker; value: string; c
   </>;
 }
 
-function Inference({ open, values }: { open: (page: Picker) => void; values: Record<Picker, keyof typeof labels> }) {
+function FastMode({ model, fast }: ReturnType<typeof readPreferences>) {
+  const [enabled, setEnabled] = useState(fast);
+  const [failed, setFailed] = useState(false);
+  function toggle(value: boolean) {
+    try {
+      Storage.setItemSync(fastKey(model), value ? "1" : "0");
+      setEnabled(value);
+      setFailed(false);
+    } catch { setFailed(true); }
+  }
+  return <View style={styles.row}>
+    <View style={styles.content}>
+      <View style={ui.fill}>
+        <Text style={styles.label}>Fast mode</Text>
+        <Text style={ui.muted}>Faster replies cost more. Applies to new messages with {labels[model]}.</Text>
+        {failed && <Text accessibilityRole="alert" style={ui.error}>Could not save Fast mode. Try again.</Text>}
+      </View>
+      <Switch accessibilityLabel={"Fast mode for " + labels[model]} value={enabled}
+        trackColor={{ true: color.green }} onValueChange={toggle} />
+    </View>
+  </View>;
+}
+
+function Inference({ open, values, chat }: {
+  open: (page: Picker) => void; values: Record<Picker, keyof typeof labels>; chat: ReturnType<typeof readPreferences>;
+}) {
+  const stable = applicationId === "com.nasooholabi.saddlebag.stable";
   function choice(title: Picker, last = true) {
     return <Row title={title} detail={labels[values[title]]} open={() => open(title)} last={last} />;
   }
   return <>
     <Group title="Chat">
       {choice("Assistant model", false)}
-      {choice("Reasoning effort")}
+      {choice("Reasoning effort", !stable)}
+      {stable && <FastMode {...chat} />}
     </Group>
     <Group title="Scratch">{choice("Scratch OCR model")}</Group>
     <Text style={styles.note}>When you send a message, Kestrel forwards attached photos, recent chat and requested ledger details to OpenAI. API charges apply.</Text>
@@ -161,7 +189,8 @@ export function Settings({ back, backLabel, exportBackup, exporting }: {
     <ScrollView key={page} contentContainerStyle={styles.list}>
       {page === "Settings" ? <>
         <Group title="Assistant">
-          <Row icon="options-outline" title="Inference" detail={labels[chat.model] + " · " + labels[chat.effort] + " reasoning"}
+          <Row icon="options-outline" title="Inference"
+            detail={labels[chat.model] + " · " + labels[chat.effort] + " reasoning" + (chat.fast ? " · Fast" : "")}
             open={() => setPage("Inference")} />
           <Row icon="person-outline" title="Kestrel" detail={signedIn ? "Signed in" : "Sign in for chat and Scratch"}
             open={() => setPage("Kestrel")} last />
@@ -176,7 +205,7 @@ export function Settings({ back, backLabel, exportBackup, exporting }: {
           <Row icon="download-outline" title="Export backup" detail={exporting ? "Preparing backup…" : "Save a copy of your ledger"}
             open={exportBackup} disabled={exporting} last />
         </Group>}
-      </> : page === "Inference" ? <Inference open={setPage} values={values} /> :
+      </> : page === "Inference" ? <Inference open={setPage} values={values} chat={chat} /> :
         page === "Kestrel" ? <Account signedIn={signedIn} /> :
         page === "App security" || page === "Reminders" ? <DeviceOption security={page === "App security"} device={device} /> :
         <ChoiceList picker={page} value={values[page]} close={() => setPage("Inference")} />}

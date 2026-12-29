@@ -17,7 +17,7 @@ Saddlebag is a personal Android ledger built with Expo and React Native. SQLite 
 
 Tap **Scratch** beside chat on any ledger tab. Write on the pad with a pen or finger, type a note, or attach one receipt image. **Save** opens a blank pad. Back also saves changes. Scroll down to reopen saved notes. Images are stored as private JPEG copies up to 2400 pixels on the longest side. Scratch notes and images stay on this phone and are excluded from ledger exports. Uninstalling removes them.
 
-Under **Settings → Scratch OCR model**, tap **GPT-6 Luna** (default) or **GPT-6.1 Terra**. The choice saves immediately on this phone and applies to handwriting and receipts. Scratch never switches automatically. Chat and text-only drafts are unchanged.
+Under **Settings → Inference → Scratch OCR model**, tap **GPT-6 Luna** (default) or **GPT-6.1 Terra**. The choice saves immediately on this phone and applies to handwriting and receipts. Scratch never switches automatically. Chat and text-only drafts are unchanged.
 
 **Parse with AI** asks before sending the selected note, its capture date and time, handwriting and image through Kestrel to OpenAI. API charges apply. Edit the transcription directly and tap **Save changes** or Back. Editing clears the proposed transaction. **Draft from transcription** sends only the corrected text and capture timestamp through Kestrel to OpenAI. **Parse with AI** replaces the transcription from the original inputs. Changes to a posted note leave the ledger untouched. Missing dates default to the capture date. Fill in missing details and check the amount, currency and date before saving. A note can post one transaction. Deleting a note leaves posted entries intact.
 
@@ -33,7 +33,9 @@ Select an account from previous transactions and cash counts, or choose **+ New 
 
 ## Optional OpenAI assistant
 
-Tap the floating chat button above the navigation bar on any ledger tab. Back returns to the same tab and scroll position. Open the gear in chat or **Settings** and choose **Sign in to Kestrel**. Complete sign-in in your browser and return to Saddlebag. Choose GPT-5.4 mini (default), GPT-6 Luna or GPT-6.1 Terra and low, medium (default) or high reasoning. These settings apply to the next chat message on this device. Unmarked transaction amounts default to new Syrian pounds. Specify dollars or old Syrian pounds explicitly. API charges apply. The ledger works offline without signing in.
+Tap the floating chat button above the navigation bar on any ledger tab. Back returns to the same tab and scroll position. Open the gear in chat or **Settings** and choose **Kestrel → Sign in to Kestrel**. Complete sign-in in your browser and return to Saddlebag. Choose GPT-5.4 mini (default), GPT-6 Luna or GPT-6.1 Terra and low, medium (default) or high reasoning. Unmarked transaction amounts default to new Syrian pounds. Specify dollars or old Syrian pounds explicitly. API charges apply. The ledger works offline without signing in.
+
+In **Settings → Inference**, select an Assistant model and turn on **Fast mode** for faster replies at higher cost. It starts off for each model and is saved separately on this phone. New chat messages and their lookup rounds use the selected speed. Retrying an interrupted message keeps its original model, reasoning effort and speed, even after restart. Local answers, photo transcription and Scratch are unaffected.
 
 The phone runs the tool loop. It can look up balances, monthly cash flow, transactions, gold, pending income and the latest saved exchange rate. Type an amount and purchase like `435 meat` to prepare a cash expense locally. Keep sending purchases, edit or discard individual drafts, then tap **Save all** to commit the group together. Pending drafts survive leaving chat. Ask the assistant to fix missed purchases to reconcile recent shorthand against saved and pending transactions. Older messages lack dates, so check the suggested dates before approval.
 

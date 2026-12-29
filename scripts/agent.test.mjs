@@ -286,7 +286,7 @@ test("model can prepare both signed exchange legs for review", async () => {
 });
 
 test("chat preferences and new SYP instructions apply across tool rounds", async () => {
-  assert.deepEqual(chatPreferences("unknown", "bad"), { model: "gpt-5.4-mini", effort: "medium" });
+  assert.deepEqual(chatPreferences("unknown", "bad", true), { model: "gpt-5.4-mini", effort: "medium", fast: false });
   const preferences = chatPreferences("gpt-6.1-terra", "high");
   let rounds = 0;
   await ask("key", [{ role: "user", content: "Log 100 for vegetables" }], records,
@@ -294,6 +294,7 @@ test("chat preferences and new SYP instructions apply across tool rounds", async
       const { body } = readUpload(opts);
       assert.equal(body.model, "gpt-6.1-terra");
       assert.deepEqual(body.reasoning, { effort: "high" });
+      assert.equal("service_tier" in body, false);
       assert.equal(body.max_output_tokens, 4096);
       assert.match(body.instructions, /Default unmarked amounts to new Syrian pounds/);
       assert.match(body.instructions, /USD only for explicit dollars/);

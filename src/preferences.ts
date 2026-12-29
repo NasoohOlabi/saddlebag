@@ -1,9 +1,11 @@
 import Storage from "expo-sqlite/kv-store";
-import { chatPreferences } from "./agent.ts";
+import { chatPreferences, model } from "./agent.ts";
 
 export const modelKey = "assistant.model";
 export const effortKey = "assistant.effort";
+export const fastKey = (id: string) => "assistant.fast." + id;
 
 export function readPreferences() {
-  return chatPreferences(Storage.getItemSync(modelKey), Storage.getItemSync(effortKey));
+  const id = Storage.getItemSync(modelKey) ?? model;
+  return chatPreferences(id, Storage.getItemSync(effortKey), Storage.getItemSync(fastKey(id)) === "1");
 }
