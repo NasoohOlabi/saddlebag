@@ -15,10 +15,12 @@ export class ChatError extends Error {}
 export const model = "gpt-5.4-mini";
 export const chatModels = [model, "gpt-6-luna", "gpt-6.1-terra"] as const;
 export const efforts = ["low", "medium", "high"] as const;
-export function chatPreferences(id: string | null, effort: string | null) {
+export function chatPreferences(id: string | null, effort: string | null, fast = false) {
+  const selected = chatModels.find(item => item === id);
   return {
-    model: chatModels.find(item => item === id) ?? model,
+    model: selected ?? model,
     effort: efforts.find(item => item === effort) ?? "medium",
+    fast: !!selected && fast,
   };
 }
 
@@ -138,6 +140,7 @@ export async function ask(token: string, messages: Message[], records: EntryReco
     if (signal.aborted) throw new Error("Cancelled");
     const response = await postResponses({ token, signal, request },
       { model: preferences.model, reasoning: { effort: preferences.effort },
+        ...(preferences.fast && { service_tier: "fast" }),
         store: false, input, tools: readOnly ? [lookupTool] : tools, parallel_tool_calls: false, max_output_tokens: 4096,
         instructions: "Saddlebag personal ledger assistant. Today " + today() + ". " + guidance +
           (readOnly ? " Explain the previous answer. Read only." : drafting) });

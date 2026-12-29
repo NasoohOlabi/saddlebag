@@ -1,5 +1,5 @@
 import { randomUUID } from "expo-crypto";
-import { describe, localDrafts, matchingEntry, restoreChat, type Outgoing } from "./chat-drafts.ts";
+import { describe, localDrafts, matchingEntry, preferencesForSend, restoreChat, type Outgoing } from "./chat-drafts.ts";
 import * as Network from "expo-network";
 import { connectedRequest, OfflineError } from "./connection.ts";
 import { today } from "./format.ts";
@@ -82,7 +82,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
   // must not bring the previous text or a deleted receipt back after restart.
   function reviseAttempt(patch: Partial<Outgoing>) {
     if (!outgoing.current) return true;
-    const changed = { ...outgoing.current, ...patch };
+    const changed = { ...outgoing.current, ...patch, preferences: null };
     try {
       persist(messages, drafts, changed.content || changed.photo ? changed : undefined);
       retry.current = undefined;
@@ -140,10 +140,10 @@ export function Assistant({ records, initialText, settings, save, back }: {
       if (!result) {
         // A single atomic snapshot owns the pending message until its answer
         // and any *unapproved* drafts replace it. Reopening never auto-sends.
-        persist(messages, drafts, message);
+        const preferences = preferencesForSend(message, outgoing.current, readPreferences());
+        persist(messages, drafts, { ...message, preferences });
         const token = accessToken();
         if (!token) throw new ChatError("Sign in to Kestrel in Settings.");
-        const preferences = readPreferences();
         const request = connectedRequest(Network, controller.signal, setWaiting);
         if (message.photo && !message.receipt) {
           setReading(true);
@@ -153,7 +153,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
           if (controller.signal.aborted) throw new Error("Cancelled");
           if (!transcript.trim()) throw new ChatError("No readable text. Try a clearer photo.");
           message = { ...message, receipt: transcript };
-          persist(messages, drafts, message);
+          persist(messages, drafts, { ...message, preferences });
           next = [...messages, message];
           setMessages(next);
           setReading(false);
