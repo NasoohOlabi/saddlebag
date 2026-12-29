@@ -1,13 +1,13 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type RefObject } from "react";
 import { Alert, AppState, Image, Pressable, ScrollView, Text, View } from "react-native";
 import { File, Paths } from "expo-file-system";
 import { launchCameraAsync, launchImageLibraryAsync, requestCameraPermissionsAsync } from "expo-image-picker";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import { ExpoSpeechRecognitionModule as speech, useSpeechRecognitionEvent } from "expo-speech-recognition";
 import { randomUUID } from "expo-crypto";
-import { copyImage } from "./photo.ts";
+import { copyImage, uploadPhoto } from "./photo.ts";
 import { color, ui } from "./ui.tsx";
-import type { Message } from "./agent.ts";
+import { ChatError, type Message } from "./agent.ts";
 
 export type Media = Pick<Message, "photo" | "audio">;
 
@@ -27,10 +27,10 @@ export function forgetMedia({ photo, audio }: Media) {
   }
 }
 
-export async function readPhoto(name: string) {
+export async function readPhoto(name: string, signal?: AbortSignal) {
   const file = cached(name);
-  if (!file) throw new Error("Missing photo");
-  return "data:image/jpeg;base64," + await file.base64();
+  if (!file) throw new ChatError("Photo no longer available. Remove it or attach it again.");
+  return uploadPhoto(file, signal);
 }
 
 function Playback({ uri }: { uri: string }) {
@@ -52,6 +52,7 @@ export const Attachments = memo(function Attachments({ media, remove }: { media:
   return <View style={ui.wrap}>
     {photo && <Image accessibilityLabel="Attached photo" source={{ uri: photo.uri }}
       style={{ width: remove ? 64 : 180, height: remove ? 64 : 130, borderRadius: 10 }} resizeMode="contain" />}
+    {!!media.photo && !photo && <Text style={ui.muted}>Photo unavailable</Text>}
     {remove && media.photo && <Pressable onPress={() => remove("photo")}><Text style={ui.label}>Remove photo</Text></Pressable>}
     {audio.length > 0 && <ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 6 }}>
       {audio.map(name => {
@@ -63,8 +64,9 @@ export const Attachments = memo(function Attachments({ media, remove }: { media:
   </View>;
 });
 
-export function useCapture(append: (words: string) => void, error: (message: string) => void) {
-  const [media, setMedia] = useState<Media>({});
+export function useCapture(append: (words: string) => void, error: (message: string) => void,
+  retained: RefObject<Media | undefined>) {
+  const [media, setMedia] = useState<Media>(() => ({ photo: retained.current?.photo, audio: retained.current?.audio }));
   const [listening, setListening] = useState(false);
   const [partial, setPartial] = useState("");
   const [picking, setPicking] = useState(false);
@@ -84,9 +86,14 @@ export function useCapture(append: (words: string) => void, error: (message: str
       mounted.current = false;
       sub.remove();
       if (session.current) speech.abort();
-      forgetMedia(pending.current);
+      // A sent message awaiting a reply owns its attachments across navigation.
+      const { photo, audio } = pending.current;
+      forgetMedia({
+        photo: photo === retained.current?.photo ? undefined : photo,
+        audio: clips(audio).filter(name => !clips(retained.current?.audio).includes(name)),
+      });
     };
-  }, []);
+  }, [retained]);
   useSpeechRecognitionEvent("result", event => {
     const current = session.current;
     if (!current) return;

@@ -216,10 +216,12 @@ test("chat, lookup, Scratch and photo upload budgets with compact and legacy rep
   let rounds = 0;
   const answer = await ask("test", history, rows, signal, async (_, options) => {
     if (!rounds++) {
-      assert.deepEqual(measure(options, "Chat", 3200, 80).input, history);
+      // Removing repeated date regexes shrinks both the raw body and the
+      // percentage saved by gzip. Bound the actual transfer more tightly.
+      assert.deepEqual(measure(options, "Chat", 2250, 78).input, history);
       return result(call("lookup", { topic: "transactions", month: "2026-11" }));
     }
-    const output = measure(options, "Lookup follow-up", 3800, 80).input.at(-1);
+    const output = measure(options, "Lookup follow-up", 2800, 80).input.at(-1);
     assert.equal(output.type, "function_call_output");
     assert.equal(output.call_id, "abc");
     assert.deepEqual(JSON.parse(output.output).latest, rows.map(row => row.entry).reverse());
@@ -241,7 +243,7 @@ test("chat, lookup, Scratch and photo upload budgets with compact and legacy rep
   const image = "data:image/jpeg;base64," + photo.toString("base64");
   for (const images of [[], [image]]) {
     const request = async (_, options) => {
-      const body = images.length ? measure(options, "Photo OCR", 405000, 22) : measure(options, "Scratch text", 1100, 40);
+      const body = images.length ? measure(options, "Photo OCR", 405000, 22) : measure(options, "Scratch text", 875, 40);
       const [text, ...photos] = body.input[0].content;
       assert.deepEqual(JSON.parse(text.text), { captured: note.created, text: note.text });
       assert.deepEqual(photos, images.map(image_url => ({ type: "input_image", image_url, detail: "high" })));

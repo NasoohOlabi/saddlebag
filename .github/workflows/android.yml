@@ -41,9 +41,11 @@ jobs:
 
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1" &
           sdk_pid=$!
-          npm ci --include=dev
-          npm run typecheck
+          npm ci --include=dev --prefer-offline --no-audit --no-fund
+          npm run typecheck &
+          types_pid=$!
           npm test
+          wait "$types_pid"
           wait "$sdk_pid"
       - name: Build ARM64 APK
         run: |

@@ -5,7 +5,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Path, Rect } from "react-native-svg";
 import { getDocumentAsync } from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
-import { copyImage } from "./photo.ts";
+import { copyImage, uploadPhoto } from "./photo.ts";
+import * as Network from "expo-network";
+import { connectedRequest, OfflineError } from "./connection.ts";
 import { randomUUID } from "expo-crypto";
 import { accessToken } from "./kestrel.ts";
 import { ChatError } from "./agent.ts";
@@ -39,6 +41,7 @@ export function Scratch({ close, records, reload, initial }: {
   const [note, setNote] = useState(() => initial ?? fresh());
   const [items, setItems] = useState<Awaited<ReturnType<typeof scratchList>>>([]);
   const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const [review, setReview] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [drawing, setDrawing] = useState(false);
@@ -47,12 +50,14 @@ export function Scratch({ close, records, reload, initial }: {
   const svg = useRef<Svg>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const active = useRef<AbortController | null>(null);
+  const running = useRef(false);
   const item = useMemo(() => items.find(row => row.id === note.id), [items, note.id]);
   const posted = !!item?.posted;
   const hasData = !!(note.transcript?.trim() || note.text.trim() || note.strokes.length || note.photo);
 
   async function refresh() { setItems(await scratchList()); }
   useEffect(() => { void refresh().catch(() => setError("Couldn’t load notes.")); }, []);
+  useEffect(() => () => active.current?.abort(), []);
 
   function change(patch: Partial<ScratchNote>) {
     setNote(current => ({ ...current, ...patch, draft: undefined }));
@@ -61,13 +66,16 @@ export function Scratch({ close, records, reload, initial }: {
   }
 
   async function run(action: () => Promise<void>) {
-    if (busy) return;
+    if (busy || running.current) return;
+    running.current = true;
     setBusy(true);
     setError("");
     try { await action(); }
     catch (e) {
-      if (!active.current?.signal.aborted) setError(e instanceof ChatError ? e.message : "Couldn’t finish. Check storage or connection and try again.");
-    } finally { active.current = null; setBusy(false); }
+      if (!active.current?.signal.aborted) setError(e instanceof ChatError ? e.message :
+        e instanceof OfflineError ? "Still offline. Your note is saved. Try again when connected." :
+        "Couldn’t finish. Check storage or connection and try again.");
+    } finally { running.current = false; active.current = null; setBusy(false); }
   }
 
   async function save() {
@@ -118,21 +126,25 @@ export function Scratch({ close, records, reload, initial }: {
 
   async function parse(fromTranscript = false) {
     active.current = new AbortController();
+    const { signal } = active.current;
     await save();
+    if (signal.aborted) return;
     const token = accessToken();
     if (!token) throw new ChatError(applicationId === "com.nasooholabi.saddlebag"
       ? "Sign in to Kestrel in More > Settings first." : "Sign in to Kestrel in Settings first.");
     const images: string[] = [];
-    if (!fromTranscript && note.photo) images.push("data:image/jpeg;base64," + await new File(Paths.document, note.photo).base64());
+    if (!fromTranscript && note.photo) images.push(await uploadPhoto(new File(Paths.document, note.photo), signal));
     if (!fromTranscript && note.strokes.length && svg.current) {
       const png = await new Promise<string>(resolve => svg.current!.toDataURL(resolve, { width: 1440, height: 1080 }));
       images.push("data:image/png;base64," + png.replace(/\s/g, ""));
     }
-    if (active.current.signal.aborted) return;
+    if (signal.aborted) return;
     const input = fromTranscript ? { created: note.created, text: note.transcript! } : note;
     const ocrModel = images.length ? await Storage.getItem(ocrModelKey) : null;
-    const result = await parseScratch(token, input, images, active.current.signal, { ocrModel });
-    if (active.current.signal.aborted) return;
+    const result = await parseScratch(token, input, images, signal, {
+      ocrModel, request: connectedRequest(Network, signal, setWaiting),
+    });
+    if (signal.aborted) return;
     const next = fromTranscript
       ? { ...note, draft: result.draft }
       : { ...note, draft: undefined, ...result };
@@ -202,7 +214,7 @@ export function Scratch({ close, records, reload, initial }: {
         {!posted && <View style={ui.wrap}>
           {!note.photo && <Button label="Add image" variant="secondary" disabled={busy} onPress={() => void run(attach)} />}
           {item && dirty && <Button label="Save changes" disabled={busy} onPress={() => void run(save)} />}
-          <Button label={busy ? "Working…" : "Parse with AI"} disabled={busy || !(note.text.trim() || note.photo || note.strokes.length)} onPress={() =>
+          <Button label={waiting ? "Waiting for connection…" : busy ? "Working…" : "Parse with AI"} disabled={busy || !(note.text.trim() || note.photo || note.strokes.length)} onPress={() =>
             Alert.alert(note.transcript !== undefined ? "Replace transcription and draft?" : "Send this note to OpenAI?", "Kestrel will forward to OpenAI the quick note, capture time, handwriting and attached image. API charges apply.", [
               { text: "Cancel" }, { text: "Send", onPress: () => void run(() => parse()) },
             ])} />
