@@ -51,6 +51,12 @@ After you tap **Send** or confirm a Scratch request, Saddlebag waits up to one m
 
 The last 40 chat messages are kept in local SQLite. **Clear chat** removes that history and the pending message. Model requests include pending drafts without notes, up to 12 recent messages (40 for recovery and transfers) and any requested tool results through Kestrel to OpenAI with `store: false`. Calculated reports stay on the phone. Follow-up questions can request figures through a fresh lookup. Transaction searches return up to 30 matches. Notes and archived sheets are excluded from lookups. Chat and sign-in details are excluded from JSON exports.
 
+Stable uses `/v1/saddlebag/responses` for chat and Scratch. Kestrel supplies the fixed instructions, ledger tools and output schemas. Text uploads use DEFLATE with a public dictionary. For follow-ups, the phone and Kestrel may also use up to 32 KiB of previous chat text. Kestrel keeps one such dictionary per signed-in installation in memory for at most two minutes. It excludes photos, receipt transcripts, pending draft lists, review events and lookup results. Clearing chat drops the phone's copy. Signing out clears the server copy. Image uploads use gzip.
+
+If the server no longer has the referenced dictionary, it rejects the link before a model call and the phone resends with the public dictionary. Older gateways that do not recognize this route receive the full request at `/v1/responses`. An interrupted model request still requires an explicit retry. Ledger lookups run on the phone and saving requires your approval.
+
+Generate the public Kestrel asset from this checkout with `node scripts/assistant-protocol.mjs ../kestrel/assets/saddlebag-v1.json`. The generator requires a new file. Both projects pin the same digest. Keep deployed versions available when adding a new contract.
+
 Kestrel keeps the OpenAI key on the server. Saddlebag stores a revocable session in Android Keystore-backed SecureStore across launches. Sign out while online to revoke this installation and erase its token. If Kestrel rejects a session, sign in again. Older servers issue temporary tokens that stay in memory only. On launch, Saddlebag deletes the old local OpenAI key from SecureStore. This does not revoke the key at OpenAI.
 
 Android uses browser OAuth with PKCE. The stable client `saddlebag` returns to `app.saddlebag:/oauth2redirect`. The Dev client `saddlebag-dev` returns to `app.saddlebag.dev:/oauth2redirect`. Register both in the CLIENTS variable on Kestrel. Rebuild Android after changing callback schemes.
