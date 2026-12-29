@@ -37,13 +37,17 @@ Tap the floating chat button above the navigation bar on any ledger tab. Back re
 
 The phone runs the tool loop. It can look up balances, monthly cash flow, transactions, gold, pending income and the latest saved exchange rate. Type an amount and purchase like `435 meat` to prepare a cash expense locally. Keep sending purchases, edit or discard individual drafts, then tap **Save all** to commit the group together. Pending drafts survive leaving chat. Ask the assistant to fix missed purchases to reconcile recent shorthand against saved and pending transactions. Older messages lack dates, so check the suggested dates before approval.
 
+The three starter questions work without a connection or sign-in. Ask about this or last month's spending, account balances or the value of gold at your last saved quotes. A phone icon identifies calculations from saved entries. Examples include `كم صرفت هذا الشهر؟`, `أرصدة حساباتي` and `كم قيمة ذهبي؟`. Arabic purchases like `١٢٠ ليرة خبز` and `٢٥٫٦٥ دولار أكل` also produce local drafts for review. Add qualifiers such as a particular shop or date to ask the online assistant for more detail.
+
 Use the camera button to take a photo or pick one from the gallery. Tap the microphone, select English or Arabic, and speak. Pause to finish or tap stop. Android's speech service may process audio online. Recognition and automatic stopping depend on your device and language support. Check or edit the text before sending. Removing audio keeps the editable text.
 
 Sending a photo runs Scratch's image transcription first, then sends the transcript with your message to chat. Both requests go through Kestrel to OpenAI and may incur charges. For example, attach a repair ticket and say “I paid 30 dollars cash today, 20 still due.” Review the proposed payment before saving. Work details can go in the transaction description or note. This does not track outstanding debt separately.
 
-Chat keeps photos and supported voice recordings (Android 13+) in the app cache for replay while available. The chat model receives text, not the audio file. Leaving chat discards unsent attachments. Sent transcripts remain in chat history even if Android clears cached files.
+Chat keeps photos and supported voice recordings (Android 13+) in the app cache for replay while available. Only the dictated text goes to the chat model. Leaving chat discards attachments you haven't submitted. Chat and Scratch make smaller upload copies of large photos while retaining the local image. Crop a long receipt to the important area if reception is poor. Check small print and amounts before saving.
 
-The last 40 chat messages are kept in local SQLite. **Clear chat** removes that history. Model requests include pending drafts without notes, up to 12 recent messages (40 for recovery and transfers) and any requested tool results through Kestrel to OpenAI with `store: false`. Transaction searches return up to 30 matches. Notes and archived sheets are excluded from lookups. Chat and sign-in details are excluded from JSON exports.
+After you tap **Send** or confirm a Scratch request, Saddlebag waits up to one minute for a connection before an upload. Tap **Stop** to cancel. A lost reply can still incur an API charge. Reopening chat restores the submitted message for you to edit or retry. It never sends automatically on launch. Retrying with the same photo reuses a completed transcription, even after restarting. Removing the photo also removes that pending transcription. A retry in the same chat can resume a completed ledger lookup. Only **Save all** or saving the reviewed Scratch transaction writes to the ledger.
+
+The last 40 chat messages are kept in local SQLite. **Clear chat** removes that history and the pending message. Model requests include pending drafts without notes, up to 12 recent messages (40 for recovery and transfers) and any requested tool results through Kestrel to OpenAI with `store: false`. Calculated reports stay on the phone. Follow-up questions can request figures through a fresh lookup. Transaction searches return up to 30 matches. Notes and archived sheets are excluded from lookups. Chat and sign-in details are excluded from JSON exports.
 
 Kestrel keeps the OpenAI key on the server. Saddlebag stores a revocable session in Android Keystore-backed SecureStore across launches. Sign out while online to revoke this installation and erase its token. If Kestrel rejects a session, sign in again. Older servers issue temporary tokens that stay in memory only. On launch, Saddlebag deletes the old local OpenAI key from SecureStore. This does not revoke the key at OpenAI.
 
@@ -71,6 +75,8 @@ npm run build:android -- --arm64
 ```
 
 On a memory-constrained machine, run `npm run build:android -- --arm64 --low-memory`. This limits Gradle and Metro to one worker each and may take longer. Build Dev and stable one at a time because they share the generated Android directory.
+
+For repeat builds, keep the generated Android directory. JavaScript and TypeScript edits reuse Metro and Gradle work. Changes to native inputs, plugins, assets, dependencies or generated app sources cause a fresh Expo prebuild. Use `npm run build:android -- --arm64 --clean` to force regeneration.
 
 The intermediate APK at `android/app/build/outputs/apk/release/app-release.apk` includes the JavaScript bundle. It still needs the stable signature before installation. On the local Windows machine, `npm run android` builds, signs, verifies, updates and launches stable using the private release files under `$HOME\.android\saddlebag-release`. Use `-SkipBuild` only with a fresh stable APK from the build above. Omit `--arm64` to build for the other default Android architectures too.
 

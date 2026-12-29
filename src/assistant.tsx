@@ -1,5 +1,7 @@
 import { randomUUID } from "expo-crypto";
-import { describe, localDrafts, matchingEntry, restoreChat } from "./chat-drafts.ts";
+import { describe, localDrafts, matchingEntry, restoreChat, type Outgoing } from "./chat-drafts.ts";
+import * as Network from "expo-network";
+import { connectedRequest, OfflineError } from "./connection.ts";
 import { today } from "./format.ts";
 import { accessToken } from "./kestrel.ts";
 import { useSignedIn } from "./sign-in.ts";
@@ -8,8 +10,8 @@ import { useEffect, useRef, useState, type ComponentRef } from "react";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ask, ChatError, reviewMessage, type Message } from "./agent.ts";
-import { Attachments, forgetMedia, readPhoto, useCapture } from "./capture.tsx";
+import { ask, ChatError, reviewMessage, type LookupRetry, type Message } from "./agent.ts";
+import { Attachments, forgetMedia, readPhoto, useCapture, type Media } from "./capture.tsx";
 import { parseScratch, ocrModelKey } from "./scratch-ai.ts";
 import { Editor } from "./editor.tsx";
 import { readPreferences } from "./preferences.ts";
@@ -30,37 +32,77 @@ export function Assistant({ records, initialText, settings, save, back }: {
 }) {
   const [initial] = useState(() => {
     try { return { ...restoreChat(Storage.getItemSync(history), records), error: "" }; }
-    catch { return { messages: [], drafts: [], error: "Could not load chat. Reopen the assistant." }; }
+    catch { return { messages: [], drafts: [], outgoing: undefined, error: "Could not load chat. Reopen the assistant." }; }
   });
   const [messages, setMessages] = useState(initial.messages);
   const ready = useSignedIn();
-  const [text, setText] = useState(initialText);
+  const outgoing = useRef(initial.outgoing);
+  const [text, setText] = useState(initialText || initial.outgoing?.content || "");
   const [drafts, setDrafts] = useState(initial.drafts);
   const [editing, setEditing] = useState<EntryRecord>();
   const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const [reading, setReading] = useState(false);
   const [error, setError] = useState(initial.error);
-  const capture = useCapture(words => setText(value => [value.trim(), words].filter(Boolean).join(" ")), setError);
+  const capture = useCapture(words => changeText([text.trim(), words].filter(Boolean).join(" ")), setError, outgoing);
   const capturing = capture.listening || capture.picking;
   const active = useRef<AbortController | null>(null);
+  const saving = useRef(false);
+  const retry = useRef<{ key: string; token: string; records: EntryRecord[]; reads: LookupRetry } | undefined>(undefined);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const [focused, setFocused] = useState(false);
 
   useEffect(() => () => active.current?.abort(), []);
 
-  function remember(next: Message[], rows = drafts) {
+  function persist(recent: Message[], rows: EntryRecord[], attempt?: Outgoing) {
+    try {
+      if (recent.length || rows.length || attempt)
+        Storage.setItemSync(history, JSON.stringify({ messages: recent, drafts: rows, outgoing: attempt }));
+      else Storage.removeItemSync(history);
+      outgoing.current = attempt;
+    } catch { throw new ChatError("Could not update chat history on this phone."); }
+  }
+
+  function remember(next: Message[], rows = drafts, finish = false) {
     const recent = next.slice(-40);
+    retry.current = undefined;
+    persist(recent, rows, finish ? undefined : outgoing.current);
     setMessages(recent);
     setDrafts(rows);
+    for (const old of messages) if (!recent.includes(old)) forgetMedia(old);
+  }
+
+  function editChat(next: Message[], rows: EntryRecord[]) {
+    try { remember(next, rows); }
+    catch { setError("Could not update chat history on this phone."); }
+  }
+
+  // Only persist what the user submitted. Editing or removing an attachment
+  // must not bring the previous text or a deleted receipt back after restart.
+  function reviseAttempt(patch: Partial<Outgoing>) {
+    if (!outgoing.current) return true;
+    const changed = { ...outgoing.current, ...patch };
     try {
-      if (recent.length || rows.length) Storage.setItemSync(history, JSON.stringify({ messages: recent, drafts: rows }));
-      else Storage.removeItemSync(history);
-      for (const old of messages) if (!recent.includes(old)) forgetMedia(old);
-    } catch { setError("Could not update chat history on this phone."); }
+      persist(messages, drafts, changed.content || changed.photo ? changed : undefined);
+      retry.current = undefined;
+      return true;
+    } catch { setError("Could not update chat history on this phone."); return false; }
+  }
+
+  function changeText(value: string) {
+    if (outgoing.current?.content && value !== outgoing.current.content) reviseAttempt({ content: "" });
+    setText(value);
+  }
+
+  function removeAttachment(key: keyof Media) {
+    if (reviseAttempt(key === "photo" ? { photo: undefined, receipt: undefined } : { audio: undefined }))
+      capture.remove(key);
   }
 
   async function commit() {
-    if (busy || !drafts.length) return;
+    if (busy || active.current || saving.current || !drafts.length) return;
+    saving.current = true;
     setBusy(true);
     setError("");
     try {
@@ -68,13 +110,17 @@ export function Assistant({ records, initialText, settings, save, back }: {
       const event = reviewMessage("saved");
       remember([...messages,
         { ...event, content: "Saved on this phone\n" + drafts.map(d => describe(d.entry)).join("\n") }], []);
-    } catch { setError("Could not save all entries. Your drafts are still here. Try again."); }
-    finally { setBusy(false); }
+    } catch (e) {
+      if (e instanceof ChatError) {
+        setDrafts([]);
+        setError("Entries saved. Reopen the assistant to refresh chat history.");
+      } else setError("Could not save all entries. Your drafts are still here. Try again.");
+    } finally { saving.current = false; setBusy(false); }
   }
 
   async function send() {
     const prompt = text.trim();
-    if (!canSend || busy || active.current) return;
+    if (!canSend || busy || active.current || saving.current) return;
     if (/sk-[A-Za-z0-9_-]{16,}/.test(prompt)) {
       setError("Never share API keys in chat.");
       return;
@@ -84,24 +130,38 @@ export function Assistant({ records, initialText, settings, save, back }: {
     setError("");
     setBusy(true);
     Keyboard.dismiss();
-    const message: Message = { role: "user", content: prompt, date: today(), ...capture.media };
+    let message: Outgoing = { role: "user", content: prompt, date: today(), ...capture.media };
+    if (message.photo && message.photo === outgoing.current?.photo) message.receipt = outgoing.current.receipt;
     let next = [...messages, message];
     setMessages(next);
     setText("");
     try {
       let result = localDrafts(next, records, drafts);
       if (!result) {
+        // A single atomic snapshot owns the pending message until its answer
+        // and any *unapproved* drafts replace it. Reopening never auto-sends.
+        persist(messages, drafts, message);
         const token = accessToken();
         if (!token) throw new ChatError("Sign in to Kestrel in Settings.");
-        if (message.photo) {
-          const image = await readPhoto(message.photo);
-          const { transcript } = await parseScratch(token, { text: "", created: today() }, [image],
-            controller.signal, { ocrModel: Storage.getItemSync(ocrModelKey) });
+        const preferences = readPreferences();
+        const request = connectedRequest(Network, controller.signal, setWaiting);
+        if (message.photo && !message.receipt) {
+          setReading(true);
+          const image = await readPhoto(message.photo, controller.signal);
+          const { transcript } = await parseScratch(token, { text: "", created: message.date }, [image],
+            controller.signal, { request, ocrModel: Storage.getItemSync(ocrModelKey), transcriptOnly: true });
           if (controller.signal.aborted) throw new Error("Cancelled");
           if (!transcript.trim()) throw new ChatError("No readable text. Try a clearer photo.");
-          next = [...messages, { ...message, receipt: transcript }];
+          message = { ...message, receipt: transcript };
+          persist(messages, drafts, message);
+          next = [...messages, message];
+          setMessages(next);
+          setReading(false);
         }
-        const reply = await ask(token, next, records, controller.signal, fetch, readPreferences(), drafts);
+        const key = JSON.stringify([message, preferences]);
+        if (retry.current?.key !== key || retry.current.token !== token || retry.current.records !== records)
+          retry.current = { key, token, records, reads: { calls: [] } };
+        const reply = await ask(token, next, records, controller.signal, request, preferences, drafts, retry.current.reads);
         result = { content: reply.content, entries: reply.entries ?? [] };
       }
       if (controller.signal.aborted) throw new Error("Cancelled");
@@ -112,19 +172,28 @@ export function Assistant({ records, initialText, settings, save, back }: {
         else rows.push({ id: randomUUID(), entry });
       }
       const content = skipped.length ? "Already recorded or pending:\n" + skipped.join("\n") : result.content;
+      remember([...next, { role: "assistant", content, local: result.local }], rows, true);
       capture.sent();
-      remember([...next, { role: "assistant", content }], rows);
     } catch (e) {
       setMessages(messages);
       setText(prompt);
-      if (!controller.signal.aborted) setError(e instanceof ChatError ? e.message : "Couldn’t get a reply. Check your connection and try again.");
-    } finally { active.current = null; setBusy(false); }
+      if (!controller.signal.aborted) setError(e instanceof ChatError ? e.message :
+        e instanceof OfflineError ? "Still offline. Your message is here. Tap Send when connected." :
+        "No reply. Your message is here. Tap Send to retry. API charges may apply.");
+    } finally { active.current = null; setBusy(false); setReading(false); }
   }
 
   const canSend = !initial.error && !capturing && (!!text.trim() || !!capture.media.photo);
   function clear() {
     Alert.alert("Clear chat?", "This removes the conversation and any unsaved draft from this phone.", [
-      { text: "Cancel" }, { text: "Clear", onPress: () => { setError(""); remember([], []); } },
+      { text: "Cancel" }, { text: "Clear", onPress: () => {
+        try {
+          const pending = outgoing.current;
+          remember([], [], true);
+          if (pending) { forgetMedia(capture.media); capture.sent(); setText(""); }
+          setError("");
+        } catch { setError("Could not clear chat on this phone."); }
+      } },
     ]);
   }
 
@@ -136,7 +205,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
         <Ionicons name="arrow-back" size={23} color={color.ink} />
       </Pressable>
       <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={[chat.title, ui.fill]}>Assistant</Text>
-      {!!messages.length && <Pressable accessibilityRole="button" accessibilityLabel="Clear chat" disabled={busy}
+      {(!!messages.length || !!outgoing.current) && <Pressable accessibilityRole="button" accessibilityLabel="Clear chat" disabled={busy}
         onPress={clear} style={chat.control}>
         <Ionicons name="trash-outline" size={20} color={busy ? color.line : color.muted} />
       </Pressable>}
@@ -150,20 +219,20 @@ export function Assistant({ records, initialText, settings, save, back }: {
       {!messages.length && <View style={chat.welcome}>
         <View style={chat.emblem}><Ionicons name="chatbubble-ellipses" size={24} color={color.green} /></View>
         <Text style={chat.headline}>How can I help?</Text>
-        <Text style={chat.intro}>{ready === false ? "Sign in to Kestrel to ask about spending, balances and gold." :
-          "Explore your finances or draft a new entry."}</Text>
-        {ready === false ? <Pressable accessibilityRole="button" onPress={() => settings(text)} style={chat.primary}>
-          <Ionicons name="key-outline" size={19} color={color.paper} />
-          <Text style={chat.action}>Sign in via Settings</Text>
-        </Pressable> : <View style={chat.prompts}>
+        <Text style={chat.intro}>These questions and simple expense drafts work offline.</Text>
+        <View style={chat.prompts}>
+          {ready === false && <Pressable accessibilityRole="button" onPress={() => settings(text)} style={chat.primary}>
+            <Ionicons name="key-outline" size={19} color={color.paper} />
+            <Text style={chat.action}>Sign in for AI questions</Text>
+          </Pressable>}
           {prompts.map(([icon, question]) => <Pressable key={question} accessibilityRole="button"
-            disabled={busy || capturing} onPress={() => { setText(question); input.current?.focus(); }}
+            disabled={busy || capturing} onPress={() => { changeText(question); input.current?.focus(); }}
             style={({ pressed }) => [chat.prompt, pressed && { backgroundColor: color.line }]}>
             <Ionicons name={icon} size={20} color={color.green} />
             <Text style={[chat.question, ui.fill]}>{question}</Text>
             <Ionicons name="chevron-forward" size={18} color={color.muted} />
           </Pressable>)}
-        </View>}
+        </View>
       </View>}
       {messages.map((m, i) => m.role === "user" ?
         <View key={i} style={chat.bubble}>
@@ -172,11 +241,12 @@ export function Assistant({ records, initialText, settings, save, back }: {
           {m.receipt && <Text selectable numberOfLines={4} style={{ color: color.mint }}>{m.receipt}</Text>}
         </View> :
         <View key={i} style={chat.reply}>
-          <Ionicons name="sparkles" size={17} color={color.green} style={{ marginTop: 4 }} />
+          <Ionicons name={m.local ? "phone-portrait-outline" : "sparkles"} size={17} color={color.green}
+            accessibilityLabel={m.local ? "Calculated on this phone" : undefined} style={{ marginTop: 4 }} />
           <Text selectable style={[chat.message, ui.fill]}>{m.content}</Text>
         </View>)}
       {busy && <View style={ui.row}><ActivityIndicator color={color.green} size="small" />
-        <Text style={chat.question}>Working…</Text></View>}
+        <Text style={chat.question}>{waiting ? "Waiting for connection…" : reading ? "Reading photo…" : "Working…"}</Text></View>}
       {drafts.length > 0 && <View style={ui.section}>
         <Text style={ui.label}>Review drafts ({drafts.length})</Text>
         {drafts.map(row => <View key={row.id}>
@@ -184,7 +254,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
           <View style={ui.wrap}>
             <Button label="Edit" variant="secondary" disabled={busy} onPress={() => setEditing(row)} />
             <Button label="Discard" variant="secondary" disabled={busy} onPress={() => {
-              remember([...messages, reviewMessage("discarded")], drafts.filter(d => d.id !== row.id));
+              editChat([...messages, reviewMessage("discarded")], drafts.filter(d => d.id !== row.id));
             }} />
           </View>
         </View>)}
@@ -193,7 +263,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
     </ScrollView>
     <View style={chat.footer}>
       {!!error && <Text accessibilityLiveRegion="polite" style={ui.error}>{error}</Text>}
-      {!busy && <Attachments media={capture.media} remove={capture.remove} />}
+      {!busy && <Attachments media={capture.media} remove={removeAttachment} />}
       {capture.listening && <Text style={ui.label} numberOfLines={2}>{capture.partial || "Listening..."}</Text>}
       <View style={[chat.composer, focused && { borderColor: color.green }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="Attach photo" style={chat.tool}
@@ -205,7 +275,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
           <Ionicons name={capture.listening ? "stop-circle" : "mic-outline"} size={23}
             color={busy || capture.picking ? color.line : color.green} />
         </Pressable>
-        <TextInput ref={input} accessibilityLabel="Message" value={text} onChangeText={setText} maxLength={2000}
+        <TextInput ref={input} accessibilityLabel="Message" value={text} onChangeText={changeText} maxLength={2000}
           placeholder="Message"
           placeholderTextColor={color.muted} selectionColor={color.mint} cursorColor={color.green} editable={!busy && !capturing}
           onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={chat.input}
@@ -216,7 +286,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
           <Ionicons name={busy ? "stop" : "arrow-up"} size={busy ? 18 : 24} color={canSend || busy ? color.paper : color.green} />
         </Pressable>
       </View>
-      <Text style={chat.notice}>Kestrel sends photos, chat and requested ledger details to OpenAI. API charges apply.</Text>
+      <Text style={chat.notice}>AI requests send chat, photos and requested ledger details via Kestrel to OpenAI. API charges apply.</Text>
     </View>
     {editing && <Editor records={records} request={{ kind: editing.entry.kind, draft: editing.entry }}
       saving={busy} saveLabel="Update draft" close={() => setEditing(undefined)} remove={() => {}}

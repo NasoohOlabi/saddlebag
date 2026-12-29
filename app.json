@@ -23,7 +23,8 @@
       "expo-image-picker",
       ["expo-audio", { "enableBackgroundPlayback": false }],
       ["expo-sharing", { "android": { "enabled": true, "singleShareMimeTypes": ["text/plain", "image/*"] } }],
-      "./scripts/with-capture.cjs",
+      "./scripts/with-android.cjs",
+      "./scripts/with-gradle-cache.cjs",
       "./scripts/with-windows-cmake.cjs"
     ]
   }

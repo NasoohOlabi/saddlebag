@@ -1,0 +1,17 @@
+// CMake cannot shorten the fixed part of a path. Deep Windows worktrees can
+// exceed Ninja's limit even with hashed filenames. Isolate each module and
+// checkout, including the app whose CMake path React Native sets later.
+gradle.beforeProject { module ->
+    module.pluginManager.withPlugin("com.android.base") {
+        module.androidComponents.finalizeDsl { dsl ->
+            def cmake = dsl.externalNativeBuild.cmake
+            if (module.path == ":app" || cmake.path) {
+                def id = UUID.nameUUIDFromBytes(module.projectDir.absolutePath.getBytes("UTF-8")).toString().take(16)
+                def staging = new File(gradle.gradleUserHomeDir, "sb-cxx/" + id)
+                if (staging.absolutePath.length() < module.projectDir.absolutePath.length()) {
+                    cmake.buildStagingDirectory = staging
+                }
+            }
+        }
+    }
+}

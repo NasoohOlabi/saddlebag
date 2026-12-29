@@ -1,10 +1,19 @@
-const { withAndroidManifest, withDangerousMod, withMainActivity, AndroidConfig } = require("expo/config-plugins");
+const { withAndroidManifest, withDangerousMod, withMainActivity, withMainApplication, AndroidConfig } = require("expo/config-plugins");
 const fs = require("node:fs");
 const path = require("node:path");
 
 module.exports = config => {
   const pkg = config.android.package;
   const dev = pkg === "com.nasooholabi.saddlebag";
+  if (!dev) withMainApplication(config, mod => {
+    const app = mod.modResults;
+    const setup = "installAssistantNetwork(this)";
+    if (!app.contents.includes(setup)) {
+      if (!app.contents.includes("loadReactNative(this)")) throw Error("Missing Android initialization hook");
+      app.contents = app.contents.replace("loadReactNative(this)", setup + "\n    loadReactNative(this)");
+    }
+    return mod;
+  });
   withAndroidManifest(config, mod => {
     const app = AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults);
     const main = AndroidConfig.Manifest.getMainActivityOrThrow(mod.modResults);
@@ -40,8 +49,10 @@ module.exports = config => {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, data);
     };
-    const capture = fs.readFileSync(path.join(__dirname, "android/Capture.kt"), "utf8");
-    write("java/" + pkg.replaceAll(".", "/") + "/Capture.kt", capture.replace(/^package .+/, "package " + pkg));
+    for (const name of dev ? ["Capture.kt"] : ["Capture.kt", "AssistantNetwork.kt"]) {
+      const source = fs.readFileSync(path.join(__dirname, "android", name), "utf8");
+      write("java/" + pkg.replaceAll(".", "/") + "/" + name, source.replace(/^package .+/, "package " + pkg));
+    }
     const ns = 'xmlns:android="http://schemas.android.com/apk/res/android"';
     const actions = { scratch: "Scratch", expense: "Expense", chat: "Assistant" };
     const each = render => Object.entries(actions).map(([id, label]) => render(id, label)).join("\n");

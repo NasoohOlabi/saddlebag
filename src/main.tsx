@@ -246,7 +246,7 @@ function LedgerApp() {
         const archives = await readArchives();
         const file = new File(Paths.cache, `saddlebag-${today()}.json`);
         file.create({ overwrite: true });
-        file.write(encodeBackup({ entries, archives }));
+        await file.write(encodeBackup({ entries, archives }));
         await shareAsync(file.uri, { mimeType: "application/json", dialogTitle: "Export Saddlebag backup" });
       } catch {
         Alert.alert("Couldn’t share the backup", "Please try sharing the backup again.");
