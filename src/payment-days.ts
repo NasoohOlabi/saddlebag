@@ -36,3 +36,12 @@ export function paymentDays(records: EntryRecord[], drafts: EntryRecord[], today
   });
   return { days, missing };
 }
+
+export function lastPaymentDate(records: EntryRecord[], date: string) {
+  let lastPayment: string | null = null;
+  for (const { entry } of records) {
+    if (entry.kind === "transaction" && entry.category === "Expense" && entry.amount < 0 &&
+      entry.date <= date && (!lastPayment || entry.date > lastPayment)) lastPayment = entry.date;
+  }
+  return lastPayment;
+}

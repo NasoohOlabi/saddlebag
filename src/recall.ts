@@ -1,3 +1,4 @@
+import { lastPaymentDate } from "./payment-days.ts";
 import { z } from "zod";
 import type { EntryRecord } from "./ledger.ts";
 import { reconcile } from "./reconcile.ts";
@@ -7,11 +8,7 @@ export const sessionSchema = z.object({ since: z.iso.date(), last: z.iso.date().
 export type Session = z.infer<typeof sessionSchema>;
 
 export function begin(records: EntryRecord[], date: string): Session {
-  let lastPayment: string | null = null;
-  for (const { entry } of records) {
-    if (entry.kind === "transaction" && entry.category === "Expense" && entry.amount < 0 &&
-      entry.date <= date && (!lastPayment || entry.date > lastPayment)) lastPayment = entry.date;
-  }
+  const lastPayment = lastPaymentDate(records, date);
   return { since: date, lastPayment, last: reconcile(records, [], date).last?.date ?? null };
 }
 
