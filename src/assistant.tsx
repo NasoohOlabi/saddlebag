@@ -309,9 +309,9 @@ export function Assistant({ records, initialText, settings, save, back }: {
       {busy && <View style={ui.row}><ActivityIndicator color={color.green} size="small" />
         <Text style={chat.question}>{waiting ? "Waiting for connection…" : reading ? "Reading photo…" : "Working…"}</Text></View>}
       {!!drafts.length && <View onLayout={e => { reviewTop.current = e.nativeEvent.layout.y; }}>
-        <DraftReview records={records} since={session?.since} drafts={drafts} reviewing={reviewing} busy={busy}  
-          onToggle={() => { following.current = true; setReviewing(!reviewing); }} onEdit={setEditing}  
-          onDiscard={row => editChat([...messages, reviewMessage("discarded")], drafts.filter(d => d.id !== row.id))}  
+        <DraftReview records={records} since={session?.since} drafts={drafts} reviewing={reviewing} busy={busy}
+          onToggle={() => { following.current = true; setReviewing(!reviewing); }} onEdit={setEditing}
+          onDiscard={row => editChat([...messages, reviewMessage("discarded")], drafts.filter(d => d.id !== row.id))}
           onSave={() => void commit()} />
       </View>}
     </ScrollView>
