@@ -1,8 +1,9 @@
+import { chatColor as color } from "./chat-color.ts";
 ﻿import Ionicons from "@expo/vector-icons/Ionicons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { money } from "./format.ts";
 import type { Entry, EntryRecord } from "./ledger.ts";
-import { Button, color, ui } from "./ui.tsx";
+import { Button, ui } from "./ui.tsx";
 
 function summary(entry: Entry) {
   switch (entry.kind) {
@@ -54,7 +55,7 @@ export function DraftReview({ drafts, reviewing, busy, onToggle, onEdit, onDisca
         const [title, amount, details] = summary(entry);
         const estimated = ("amountEstimated" in entry && entry.amountEstimated) || (entry.kind === "gold" && entry.approximate);
         const label = `draft ${index + 1}, ${title}, ${estimated ? "estimated " : ""}${amount}`;
-        return <View key={row.id} style={[styles.row, ui.divider]}>
+        return <View key={row.id} style={[styles.row, ui.divider, { borderBottomColor: color.line }]}>
           <View style={ui.fill}>
             <Text style={styles.name}>{title}  <Text style={styles.title}>{estimated && "Est. "}{amount}</Text></Text>
             <Text style={styles.details}>{details}</Text>
@@ -78,7 +79,7 @@ export function DraftReview({ drafts, reviewing, busy, onToggle, onEdit, onDisca
 const styles = StyleSheet.create({
   panel: { backgroundColor: color.paper, borderRadius: 12 },
   toggle: { flexDirection: "row", alignItems: "center", minHeight: 44, paddingHorizontal: 12,
-    backgroundColor: color.mint, borderRadius: 12 },
+    backgroundColor: color.surface, borderRadius: 12 },
   title: { color: color.green, fontWeight: "700", fontSize: 14, fontVariant: ["tabular-nums"] },
   row: { flexDirection: "row", alignItems: "center", paddingLeft: 12, paddingRight: 4 },
   name: { color: color.ink, fontWeight: "600", fontSize: 14 },

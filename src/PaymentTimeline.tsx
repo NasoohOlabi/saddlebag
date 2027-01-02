@@ -1,15 +1,16 @@
+import { chatColor as color } from "./chat-color.ts";
 ﻿import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import type { EntryRecord } from "./ledger.ts";
 import { paymentDays } from "./payment-days.ts";
-import { color, ui } from "./ui.tsx";
+import { ui } from "./ui.tsx";
 
 const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const states = {
   logged: ["checkmark", color.green, color.mint, "Saved"],
-  pending: ["time-outline", "#80521a", "#fff1d6", "Draft"],
-  missing: ["alert", color.red, "#fce6e1", "No payment logged"],
+  pending: ["time-outline", "#ffcb80", "#3d2c19", "Draft"],
+  missing: ["alert", color.red, "#39201f", "No payment logged"],
 } as const;
 
 export function PaymentTimeline({ records, drafts, date, last, select, busy }: {
@@ -54,7 +55,7 @@ export function PaymentTimeline({ records, drafts, date, last, select, busy }: {
 }
 
 const styles = StyleSheet.create({
-  panel: { backgroundColor: color.paper, padding: 10, borderRadius: 14, gap: 7 },
+  panel: { backgroundColor: color.background, paddingVertical: 6, borderRadius: 12, gap: 7 },
   title: { fontSize: 15, fontWeight: "700", color: color.ink },
   arrow: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
   day: { flex: 1, alignItems: "center", justifyContent: "center", borderRadius: 9, paddingVertical: 5 },
