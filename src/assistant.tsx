@@ -1,7 +1,7 @@
 import * as Clipboard from "expo-clipboard";
 import { ChatModel } from "./ChatModel.tsx";
 import { chatColor as color } from "./chat-color.ts";
-import { begin, progress, startsReview, type Session } from "./recall.ts";
+import { begin, startsReview, type Session } from "./recall.ts";
 import { randomUUID } from "expo-crypto";
 import { chatHistory as history, describe, localDrafts, matchingEntry, preferencesForSend, restoreChat, type Outgoing } from "./chat-drafts.ts";
 import * as Network from "expo-network";
@@ -292,9 +292,6 @@ export function Assistant({ records, initialText, settings, save, back }: {
         </View>)}
       {busy && <View style={ui.row}><ActivityIndicator color={color.green} size="small" />
         <Text style={chat.question}>{waiting ? "Waiting for connection…" : reading ? "Reading photo…" : "Working…"}</Text></View>}
-      {session && <Text selectable accessibilityLiveRegion="polite" style={[chat.question, { paddingTop: 10, borderTopWidth: 1, borderTopColor: color.line }]}>
-        {progress(records, drafts, today(), session)}
-      </Text>}
       <DraftReview drafts={drafts} reviewing={reviewing} busy={busy}
         onToggle={() => setReviewing(!reviewing)} onEdit={setEditing}
         onDiscard={row => editChat([...messages, reviewMessage("discarded")], drafts.filter(d => d.id !== row.id))}
