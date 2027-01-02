@@ -61,6 +61,10 @@ export function Assistant({ records, initialText, settings, save, back }: {
   const saving = useRef(false);
   const retry = useRef<{ key: string; token: string; records: EntryRecord[]; reads: LookupRetry } | undefined>(undefined);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const reviewTop = useRef(0);
+  useEffect(() => {
+    if (reviewing) scroll.current?.scrollTo({ y: Math.max(0, reviewTop.current - 12) });
+  }, [reviewing]);
   const following = useRef(true);
   // Only user scrolling changes intent. Keyboard resizes also emit scroll events.
   function rememberPosition({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) {
@@ -304,10 +308,12 @@ export function Assistant({ records, initialText, settings, save, back }: {
         </View>)}
       {busy && <View style={ui.row}><ActivityIndicator color={color.green} size="small" />
         <Text style={chat.question}>{waiting ? "Waiting for connection…" : reading ? "Reading photo…" : "Working…"}</Text></View>}
-      <DraftReview drafts={drafts} reviewing={reviewing} busy={busy}
-        onToggle={() => { following.current = true; setReviewing(!reviewing); }} onEdit={setEditing}
-        onDiscard={row => editChat([...messages, reviewMessage("discarded")], drafts.filter(d => d.id !== row.id))}
-        onSave={() => void commit()} />
+      {!!drafts.length && <View onLayout={e => { reviewTop.current = e.nativeEvent.layout.y; }}>
+        <DraftReview records={records} since={session?.since} drafts={drafts} reviewing={reviewing} busy={busy}  
+          onToggle={() => { following.current = true; setReviewing(!reviewing); }} onEdit={setEditing}  
+          onDiscard={row => editChat([...messages, reviewMessage("discarded")], drafts.filter(d => d.id !== row.id))}  
+          onSave={() => void commit()} />
+      </View>}
     </ScrollView>
     <View style={chat.footer}>
       {!!error && <Text accessibilityLiveRegion="polite" style={[ui.error, {color: color.red}]}>{error}</Text>}
