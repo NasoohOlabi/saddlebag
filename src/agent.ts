@@ -15,7 +15,7 @@ export function reviewMessage(outcome: "saved" | "discarded"): Message {
 }
 export class ChatError extends Error {}
 export const model = "gpt-5.4-mini";
-export const chatModels = [model, "gpt-6-luna", "gpt-6.1-terra"] as const;
+export const chatModels = [model, "gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"] as const;
 export const efforts = ["low", "medium", "high"] as const;
 export function chatPreferences(id: string | null, effort: string | null, fast = false) {
   const selected = chatModels.find(item => item === id);

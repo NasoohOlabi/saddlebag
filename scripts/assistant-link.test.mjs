@@ -65,7 +65,7 @@ test("older gateways get the full request only after an unknown route, with no p
 });
 
 test("both lookup rounds retain their model, price, call ID and signed currency without notes", async () => {
-  for (const id of ["gpt-5.4-mini", "gpt-6-luna", "gpt-6.1-terra"]) {
+  for (const id of ["gpt-5.4-mini", "gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"]) {
     for (const fast of [true, false]) {
       signedIn();
       const entry = { kind: "transaction", date: "2026-03-01", amount: -12.56, currency: "USD",

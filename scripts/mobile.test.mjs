@@ -119,7 +119,7 @@ test("a local result stays on the phone and short explanations have only the rea
 });
 
 test("Fast mode is opt-in for each chat model and applies across reads without changing reasoning", async () => {
-  for (const id of ["gpt-5.4-mini", "gpt-6-luna", "gpt-6.1-terra"]) {
+  for (const id of ["gpt-5.4-mini", "gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"]) {
     for (const fast of [false, true]) {
       const settings = chatPreferences(id, "high", fast);
       let rounds = 0;
