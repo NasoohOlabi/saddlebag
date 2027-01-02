@@ -1,4 +1,5 @@
 import * as Clipboard from "expo-clipboard";
+import { PhotoTranscript } from "./ChatPhoto.tsx";
 import { ChatModel } from "./ChatModel.tsx";
 import { chatColor as color } from "./chat-color.ts";
 import { begin, startsReview, type Session } from "./recall.ts";
@@ -275,10 +276,10 @@ export function Assistant({ records, initialText, settings, save, back }: {
         </View>
       </View>}
       {messages.map((m, i) => m.role === "user" ?
-        <View key={i} style={chat.bubble}>
+        <View key={i} style={[chat.bubble, !!m.photo && chat.photoBubble]}>
           <Attachments media={m} />
-          <Text selectable style={chat.message}>{m.content || "Photo"}</Text>
-          {m.receipt && <Text selectable numberOfLines={4} style={{ color: color.muted }}>{m.receipt}</Text>}
+          {!!m.content && <Text selectable style={[chat.message, !!m.photo && chat.caption]}>{m.content}</Text>}
+          {m.receipt && <PhotoTranscript text={m.receipt} />}
         </View> :
         <View key={i} style={chat.reply}>
           <Text selectable style={chat.message}>
@@ -364,6 +365,8 @@ const chat = StyleSheet.create({
   primary: { ...ui.row, justifyContent: "center", minHeight: 48, backgroundColor: color.green, paddingHorizontal: 20, borderRadius: 24 },
   action: { fontSize: 15, fontWeight: "700", color: color.paper },
   secondary: { justifyContent: "center", paddingHorizontal: 14, minHeight: 48 },
+  photoBubble: { paddingVertical: 4, paddingHorizontal: 4, borderRadius: 20 },
+  caption: { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 4 },
   bubble: { maxWidth: "88%", alignSelf: "flex-end", backgroundColor: color.paper,
     borderRadius: 20, paddingVertical: 9, paddingHorizontal: 14 },
   reply: { width: "100%", gap: 5 },
