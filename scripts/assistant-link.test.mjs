@@ -160,7 +160,8 @@ test("stable chat omits templates, links bilingual history and keeps explanation
   }, settings);
   const res = await ask(token, messages, [], signal(), async (url, opts) => {
     const { data } = decode(url, opts, first);
-    assert.deepEqual(data.input, messages);
+    assert.match(data.input[0].content, /Always be concise.*Markdown.*bold/);
+    assert.deepEqual(data.input.slice(1), messages);
     assert.equal(data.profile, "explain");
     assert.equal(data.model, "gpt-6.1-terra");
     assert.equal(data.effort, "high");
@@ -208,7 +209,7 @@ test("clearing chat, expiry and session replacement discard previous bytes", asy
     await ask(token, [question], [], signal(), async () => answer({ "Saddlebag-Base": base }));
     action();
     await ask(token, messages, [], signal(), async (url, opts) => {
-      assert.deepEqual(decode(url, opts).data.input, messages);
+      assert.deepEqual(decode(url, opts).data.input.slice(1), messages);
       return answer();
     });
   }
