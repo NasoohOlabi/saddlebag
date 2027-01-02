@@ -41,7 +41,9 @@ Select an account from previous transactions and cash counts, or choose **+ New 
 
 Tap the floating chat button above the navigation bar on any ledger tab. Back returns to the same tab and scroll position. Open the gear in chat or **Settings** and choose **Kestrel → Sign in to Kestrel**. Complete sign-in in your browser and return to Saddlebag. Choose GPT-5.4 mini (default), GPT-6 Luna or GPT-6.1 Terra and low, medium (default) or high reasoning. Unmarked transaction amounts default to new Syrian pounds. Specify dollars or old Syrian pounds explicitly. API charges apply. The ledger works offline without signing in.
 
-In **Settings → Inference**, select an Assistant model and turn on **Fast mode** for faster replies at higher cost. It starts off for each model and is saved separately on this phone. New chat messages and their lookup rounds use the selected speed. Retrying an interrupted message keeps its original model, reasoning effort and speed, even after restart. Local answers, photo transcription and Scratch are unaffected.
+Tap the model name beside the microphone in Assistant. Choose a model, select **Standard** or **Fast**, then tap **Done**. A lightning bolt marks Fast mode, which costs more. Speed is saved separately for each model and also appears in **Settings → Inference**. Each model starts on Standard.
+
+New chat messages and their lookup rounds use the selected speed. Retrying an interrupted message keeps its original model, reasoning effort and speed, even after restart. Local answers, photo transcription and Scratch are unaffected.
 
 The phone runs the tool loop. It can look up balances, monthly cash flow, transactions, gold, pending income and the latest saved exchange rate. Type an amount and purchase like `435 meat` to prepare a cash expense locally. Keep sending purchases, edit or discard individual drafts, then tap **Save all** to commit the group together. Pending drafts survive leaving chat. Ask the assistant to fix missed purchases to reconcile recent shorthand against saved and pending transactions. Older messages lack dates, so check the suggested dates before approval.
 
