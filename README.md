@@ -41,7 +41,7 @@ Select an account from previous transactions and cash counts, or choose **+ New 
 
 Tap the floating chat button above the navigation bar on any ledger tab. Back returns to the same tab and scroll position. Open the gear in chat or **Settings** and choose **Kestrel → Sign in to Kestrel**. Complete sign-in in your browser and return to Saddlebag. Choose GPT-5.4 mini (default), GPT-6 Luna or GPT-6.1 Terra and low, medium (default) or high reasoning. Unmarked transaction amounts default to new Syrian pounds. Specify dollars or old Syrian pounds explicitly. API charges apply. The ledger works offline without signing in.
 
-Tap the model name beside the microphone in Assistant. Choose a model, select **Standard** or **Fast**, then tap **Done**. A lightning bolt marks Fast mode, which costs more. Speed is saved separately for each model and also appears in **Settings → Inference**. Each model starts on Standard.
+Tap the model name beside the microphone in Assistant. Choose a model, toggle **Fast mode** below the list, then tap **Done**. A lightning bolt marks Fast mode, which costs more. Each model starts at standard speed and remembers its own setting. You can also change it in **Settings → Inference**.
 
 New chat messages and their lookup rounds use the selected speed. Retrying an interrupted message keeps its original model, reasoning effort and speed, even after restart. Local answers, photo transcription and Scratch are unaffected.
 
