@@ -218,7 +218,7 @@ test("chat, lookup, Scratch and photo upload budgets with compact and legacy rep
     if (!rounds++) {
       // Removing repeated date regexes shrinks both the raw body and the
       // percentage saved by gzip. Bound the actual transfer more tightly.
-      assert.deepEqual(measure(options, "Chat", 2250, 78).input, history);
+      assert.deepEqual(measure(options, "Chat", 2300, 78).input.slice(1), history);
       return result(call("lookup", { topic: "transactions", month: "2026-11" }));
     }
     const output = measure(options, "Lookup follow-up", 2800, 80).input.at(-1);
@@ -252,6 +252,27 @@ test("chat, lookup, Scratch and photo upload budgets with compact and legacy rep
     };
     assert.deepEqual(await parseScratch("test", note, images, signal, { request }), { transcript: note.text });
   }
+});
+
+test("recall stays conversational with pending drafts and speculative amounts", async () => {
+  const user = content => ({ role: "user", content });
+  const pending = [{ id: "coffee", entry: quickExpense("20 coffee") }];
+  const messages = [user("20 coffee"), user("What might I have forgotten or missed yesterday?")];
+  assert.equal(localDrafts(messages, [], pending), undefined);
+  for (const idea of ["50 maybe lunch", "100 taxi I think", "٣٠ يمكن خبز", "Maybe these?\n50 lunch"]) {
+    assert.equal(localDrafts([user(idea)], [], pending), undefined);
+    assert.equal(localDrafts([user(idea), user("recover")], [], pending), undefined);
+  }
+  const reply = await ask("key", messages, [], new AbortController().signal, async (_, opts) => {
+    const { body: { input } } = readUpload(opts);
+    assert.match(input[0].content, /Pending drafts, not saved.*coffee/);
+    assert.equal(input[1].role, "developer");
+    assert.match(input[1].content, /open-ended questions.*Never press for draft review.*never guesses/);
+    assert.deepEqual(input.slice(2), messages);
+    return result({ type: "message", content: [{ type: "output_text", text: "Where did you go after coffee?" }] });
+  }, undefined, pending);
+  assert.deepEqual(reply, { content: "Where did you go after coffee?" });
+  assert.deepEqual(restoreChat(JSON.stringify({ messages, drafts: pending }), []).drafts, pending);
 });
 
 test("recover shorthand after repeated clarifications, without duplicating posted or pending groceries", () => {
@@ -313,7 +334,7 @@ test("only sends requested data, with stateless tool output and normalized amoun
     assert.doesNotMatch(json, /dummy-key|private-id|private-note|Lunch|Pocket/);
     assert.equal(body.store, false);
     if (!round++) {
-      assert.deepEqual(body.input, history);
+      assert.deepEqual(body.input.slice(1), history);
       return result(call("lookup", { topic: "cashFlow", month: "2026-01" }));
     }
     const output = body.input.at(-1);
@@ -343,7 +364,7 @@ test("follow-ups distinguish phone review events from chat claims", async () => 
     const messages = [claim, { role: "assistant", content: "Draft ready for review. Nothing has been saved." },
       event, { role: "user", content: "Are we done?" }];
     await ask("key", JSON.parse(JSON.stringify(messages)), records, new AbortController().signal, async (_, opts) => {
-      const { json, body: { input } } = readUpload(opts);
+      const { json, body: { input: [, ...input] } } = readUpload(opts);
       assert.deepEqual(input[0], claim);
       assert.equal(input[2].role, "developer");
       assert.match(input[2].content, outcome === "saved" ? /approved and saved/ : /discarded without saving/);
@@ -389,7 +410,7 @@ test("photo plus voice uses the receipt context, never local media paths or shor
     const { messages } = restoreChat(JSON.stringify([{ ...message, content }]), []);
     await ask("key", messages, [], new AbortController().signal, async (_, opts) => {
       const { json, body } = readUpload(opts);
-      assert.deepEqual(JSON.parse(body.input[0].content), { message: content, photoTranscript: message.receipt });
+      assert.deepEqual(JSON.parse(body.input.at(-1).content), { message: content, photoTranscript: message.receipt });
       assert.doesNotMatch(json, /chat-abc|chat-def|chat-fed/);
       return result({ type: "message", content: [{ type: "output_text", text: "OK" }] });
     });

@@ -69,7 +69,7 @@ test("Arabic numerals and decimal separators produce reviewable cash drafts with
   const snapshot = structuredClone(records);
   const event = user("١٢٠ ليرة سورية خبز، ٢٥٫٦٥ دولار أمريكي أكل\n۳۵ خضار");
   const { entries, content } = localDrafts([event], records, []);
-  assert.match(content, /للمراجعة/);
+  assert.match(content, /مسودات مصاريف: 3/);
   assert.deepEqual(entries.map(({ description, amount, account, currency, date }) =>
     [description, amount, account, currency, date]), [
     ["خبز", -120, "Cash SYP", "SYP", "2027-01-03"],

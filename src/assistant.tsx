@@ -39,6 +39,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
   const outgoing = useRef(initial.outgoing);
   const [text, setText] = useState(initialText || initial.outgoing?.content || "");
   const [drafts, setDrafts] = useState(initial.drafts);
+  const [reviewing, setReviewing] = useState(false);
   const [editing, setEditing] = useState<EntryRecord>();
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState(false);
@@ -133,6 +134,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
     let message: Outgoing = { role: "user", content: prompt, date: today(), ...capture.media };
     if (message.photo && message.photo === outgoing.current?.photo) message.receipt = outgoing.current.receipt;
     let next = [...messages, message];
+    setReviewing(false);
     setMessages(next);
     setText("");
     try {
@@ -216,7 +218,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
     </View>
     <ScrollView ref={scroll} style={ui.fill} contentContainerStyle={chat.thread}
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-      onContentSizeChange={() => { if (messages.length) scroll.current?.scrollToEnd(); }}>
+      onContentSizeChange={() => { if (messages.length && !reviewing) scroll.current?.scrollToEnd(); }}>
       {!messages.length && <View style={chat.welcome}>
         <View style={chat.emblem}><Ionicons name="chatbubble-ellipses" size={24} color={color.green} /></View>
         <Text style={chat.headline}>How can I help?</Text>
@@ -249,17 +251,20 @@ export function Assistant({ records, initialText, settings, save, back }: {
       {busy && <View style={ui.row}><ActivityIndicator color={color.green} size="small" />
         <Text style={chat.question}>{waiting ? "Waiting for connection…" : reading ? "Reading photo…" : "Working…"}</Text></View>}
       {drafts.length > 0 && <View style={ui.section}>
-        <Text style={ui.label}>Review drafts ({drafts.length})</Text>
-        {drafts.map(row => <View key={row.id}>
-          <Text style={ui.body}>{describe(row.entry)}</Text>
-          <View style={ui.wrap}>
-            <Button label="Edit" variant="secondary" disabled={busy} onPress={() => setEditing(row)} />
-            <Button label="Discard" variant="secondary" disabled={busy} onPress={() => {
-              editChat([...messages, reviewMessage("discarded")], drafts.filter(d => d.id !== row.id));
-            }} />
-          </View>
-        </View>)}
-        <Button label={`Save all (${drafts.length})`} disabled={busy} onPress={() => void commit()} />
+        <Button variant="secondary" label={`${reviewing ? "Hide drafts" : "Review drafts"} (${drafts.length})`}
+          onPress={() => setReviewing(!reviewing)} />
+        {reviewing && <>
+          {drafts.map(row => <View key={row.id}>
+            <Text style={ui.body}>{describe(row.entry)}</Text>
+            <View style={ui.wrap}>
+              <Button label="Edit" variant="secondary" disabled={busy} onPress={() => setEditing(row)} />
+              <Button label="Discard" variant="secondary" disabled={busy} onPress={() => {
+                editChat([...messages, reviewMessage("discarded")], drafts.filter(d => d.id !== row.id));
+              }} />
+            </View>
+          </View>)}
+          <Button label={`Save all (${drafts.length})`} disabled={busy} onPress={() => void commit()} />
+        </>}
       </View>}
     </ScrollView>
     <View style={chat.footer}>

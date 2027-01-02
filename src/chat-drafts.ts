@@ -44,6 +44,8 @@ export function quickExpense(text: string, date = today()) {
     .replace(/(ليرة|ليرات)\s+سورية(?=\s|$)/g, "$1").replace(/دولار\s+[أا]مريكي(?=\s|$)/g, "دولار");
   const match = /^(\$)?(\d+(?:\.\d{1,2})?)\s+(?:(usd|dollars?|syp|دولار|ليرة|ليرات)\s+)?(?:for\s+)?([a-z\u0621-\u064a][a-z\u0621-\u064a '-]*?)(?:\s+(usd|dollars?|syp|دولار|ليرة|ليرات))?$/iu.exec(normalized);
   if (!match) return;
+  if (/\b(maybe|perhaps|probably|possibly|might|could|would|guess|think|unsure|sure|roughly|about|around|approximately|or|if|did|was|remember|forgot|not|never)\b/i.test(normalized) ||
+    /(^| )(يمكن|ممكن|تقريبا|حوالي|أظن|اظن|بظن|بتوقع|مو|مش|أو|او|لو|هل|نسيت)( |$)/.test(normalized)) return;
   const [, dollar, amount, prefix, description, suffix] = match;
   if (/\b(transfer|exchange|income|received|salary|refund|yesterday|tomorrow|to|from|old|usd|syp|dollars?|eur|euros?|gbp)\b/i.test(description)) return;
   if (/(تحويل|حولت|حوالة|صرف عملة|تبديل|بدلت|قبضت|استلمت|دخل|راتب|أمس|امس|مبارح|غدا|بكرا|قديم|دولار|ليرة|ليرات|يورو|دينار|ريال)/.test(description)) return;
@@ -67,22 +69,24 @@ export function localDrafts(messages: Message[], records: EntryRecord[], drafts:
   const prompt = message.content;
   const answer = localAnswer(prompt, records, message.date);
   if (answer) return { entries: [], content: answer, local: true };
-  const recover = /\b(fix|recover|missed|forgot|fucked up|log (them|these|all))\b/i.test(prompt)
-    && !/\b(transfer|exchange|usd|dollars?)\b/i.test(prompt);
+  const recover = /(?:^|;\s*)(?:please )?(?:recover(?: missed entries)?|log (?:them|these|all)|(?:you should )?fix it)[.!]*$/i.test(prompt.trim());
   let lastReview = messages.length - 1;
   while (lastReview >= 0 && !messages[lastReview].reviewOutcome) lastReview--;
   const source = recover ? messages.slice(lastReview + 1, -1).filter(m => m.role === "user") : messages.slice(-1);
   if (source.some(m => m.photo || m.receipt)) return;
-  const items = source.flatMap(m => m.content.split(/\n|[,;،؛]\s+/).filter(s => s.trim()).map(s => {
-    const item = quickExpense(s, m.date);
-    if (item && recover && !m.date) {
+  const items = source.flatMap(m => {
+    const parts = m.content.split(/\n|[,;،؛]\s+/).filter(s => s.trim());
+    const parsed = parts.map(part => quickExpense(part, m.date));
+    // A speculative list can contain individual lines that look like shorthand.
+    if (recover && parsed.some(item => !item)) return [];
+    return parsed.map(item => {
+      if (!item || !recover || m.date) return item;
       // Older chat messages have no timestamp. Check previous days before proposing a repeat.
       const prior = records.find(r => r.entry.kind === "transaction" &&
         matchingEntry({ ...item, date: r.entry.date }, r.entry));
-      if (prior?.entry.kind === "transaction") return prior.entry;
-    }
-    return item;
-  }));
+      return prior?.entry.kind === "transaction" ? prior.entry : item;
+    });
+  });
   if (!recover && items.some(item => !item)) return;
   const entries: Entry[] = [];
   const lines: string[] = [];
@@ -97,9 +101,7 @@ export function localDrafts(messages: Message[], records: EntryRecord[], drafts:
   }
   if (!entries.length && !lines.length) return;
   if (entries.length) lines.push(arabic
-    ? `مسودات مصاريف جاهزة للمراجعة: ${entries.length}`
-    : `${entries.length} expense ${entries.length === 1 ? "draft" : "drafts"} ready for review.`);
-  if (recover && messages.slice(lastReview + 1).some(m => /\b(transfer|exchange|convert)\b/i.test(m.content)))
-    lines.push("I also found an exchange request. What amount did you receive in new SYP? I need that to check both sides of the transfer.");
+    ? `مسودات مصاريف: ${entries.length}`
+    : `${entries.length} expense ${entries.length === 1 ? "draft" : "drafts"}.`);
   return { entries, content: lines.join("\n") };
 }
