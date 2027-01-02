@@ -2,7 +2,7 @@ import { chatColor as color } from "./chat-color.ts";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import Storage from "expo-sqlite/kv-store";
 import { useState } from "react";
-import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { chatModels } from "./agent.ts";
 import { fastKey, modelKey, readPreferences } from "./preferences.ts";
@@ -47,7 +47,7 @@ export function ChatModel({ disabled }: { disabled: boolean }) {
       accessibilityState={{ disabled, expanded: open }} disabled={disabled}
       onPress={() => { Keyboard.dismiss(); setFailed(false); setOpen(true); }}
       style={({ pressed }) => [styles.trigger, (pressed || disabled) && styles.dim]}>
-      {fast && <Ionicons name="flash" size={14} color={accent} />}
+      {fast && <Ionicons name="flash-outline" size={13} color={color.muted} />}
       <Text style={[ui.label, { color: ink, fontSize: 13 }]}>{names[selected]}</Text>
       <Ionicons name="chevron-down" size={14} color={ink} />
     </Pressable>
@@ -76,20 +76,15 @@ export function ChatModel({ disabled }: { disabled: boolean }) {
                 </Pressable>;
               })}
             </View>
-            <Text style={[ui.label, styles.speedTitle]}>{names[selected]} speed</Text>
-            <View accessibilityRole="radiogroup" accessibilityLabel={names[selected] + " speed"} style={styles.speeds}>
-              {["Standard", "Fast"].map(label => {
-                const value = label === "Fast";
-                const checked = fast === value;
-                return <Pressable key={label} accessibilityRole="radio" accessibilityState={{ checked }}
-                  accessibilityLabel={value ? "Fast, costs more" : "Standard"}
-                  onPress={() => chooseSpeed(value)}
-                  style={({ pressed }) => [styles.segment, checked && styles.active, pressed && styles.dim]}>
-                  <Text style={[ui.label, { color: checked ? color.background : ink }]}>{label}</Text>
-                </Pressable>;
-              })}
+            <View style={styles.footer}>
+              <Ionicons name="flash-outline" size={16} color={color.muted} />
+              <Text style={styles.fastLabel}>Fast mode</Text>
+              <Text style={styles.cost}>Costs more</Text>
+              <Switch accessibilityLabel={`Fast mode for ${names[selected]}, costs more`}
+                value={fast} onValueChange={chooseSpeed}
+                trackColor={{ false: color.line, true: "#507d6c" }}
+                thumbColor={fast ? accent : color.muted} />
             </View>
-            <Text style={styles.warning}>Fast costs more.</Text>
           </ScrollView>
           {failed && <Text accessibilityRole="alert" style={{ color: color.red }}>
             Couldn’t save your selection. Try again.
@@ -109,9 +104,10 @@ const styles = StyleSheet.create({
   title: { marginHorizontal: 14, marginVertical: 18 },
   option: { minHeight: 52, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14 },
   name: { fontSize: 16, fontWeight: "600" },
-  speedTitle: { marginHorizontal: 14, marginTop: 16, marginBottom: 8, color: color.ink },
-  speeds: { flexDirection: "row", backgroundColor: color.paper, padding: 3, borderRadius: 15 },
-  segment: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 12 },
-  active: { backgroundColor: color.green },
-  warning: { color: color.muted, marginHorizontal: 14, marginVertical: 8 },
+  footer: {
+    flexDirection: "row", alignItems: "center", gap: 8, minHeight: 56,
+    marginTop: 8, paddingHorizontal: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line,
+  },
+  fastLabel: { fontSize: 15, color: color.ink, flexShrink: 1 },
+  cost: { flex: 1, fontSize: 13, color: color.muted },
 });
