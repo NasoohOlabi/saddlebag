@@ -1,10 +1,11 @@
 import { memo, useEffect, useRef, useState, type RefObject } from "react";
-import { Alert, AppState, Image, Pressable, ScrollView, Text, View } from "react-native";
+import { Alert, AppState, Pressable, ScrollView, Text, View } from "react-native";
 import { File, Paths } from "expo-file-system";
 import { launchCameraAsync, launchImageLibraryAsync, requestCameraPermissionsAsync } from "expo-image-picker";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import { ExpoSpeechRecognitionModule as speech, useSpeechRecognitionEvent } from "expo-speech-recognition";
 import { randomUUID } from "expo-crypto";
+import { ChatPhoto } from "./ChatPhoto.tsx";
 import { copyImage, uploadPhoto } from "./photo.ts";
 import { color, ui } from "./ui.tsx";
 import { ChatError, type Message } from "./agent.ts";
@@ -50,10 +51,9 @@ export const Attachments = memo(function Attachments({ media, remove }: { media:
   const audio = clips(media.audio);
   if (!media.photo && !media.audio) return null;
   return <View style={ui.wrap}>
-    {photo && <Image accessibilityLabel="Attached photo" source={{ uri: photo.uri }}
-      style={{ width: remove ? 64 : 180, height: remove ? 64 : 130, borderRadius: 10 }} resizeMode="contain" />}
+    {photo && <ChatPhoto key={photo.uri} uri={photo.uri} remove={remove ? () => remove("photo") : undefined} />}
     {!!media.photo && !photo && <Text style={[ui.muted, {color: "#bbb"}]}>Photo unavailable</Text>}
-    {remove && media.photo && <Pressable onPress={() => remove("photo")}><Text style={[ui.label, {color: "#eee"}]}>Remove photo</Text></Pressable>}
+    {remove && media.photo && !photo && <Pressable onPress={() => remove("photo")}><Text style={{color: "#eee"}}>Remove photo</Text></Pressable>}
     {audio.length > 0 && <ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 6 }}>
       {audio.map(name => {
         const file = cached(name);
