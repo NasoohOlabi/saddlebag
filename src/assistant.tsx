@@ -299,7 +299,6 @@ export function Assistant({ records, initialText, settings, save, back }: {
           <Ionicons name={busy ? "stop" : "arrow-up"} size={busy ? 18 : 24} color={canSend || busy ? color.paper : color.green} />
         </Pressable>
       </View>
-      <Text style={chat.notice}>AI requests send chat, photos and requested ledger details via Kestrel to OpenAI. API charges apply.</Text>
     </View>
     {editing && <Editor records={records} request={{ kind: editing.entry.kind, draft: editing.entry }}
       saving={busy} saveLabel="Update draft" close={() => setEditing(undefined)} remove={() => {}}
@@ -341,5 +340,4 @@ const chat = StyleSheet.create({
   input: { flex: 1, minHeight: 48, maxHeight: 108, padding: 0, paddingVertical: 11, fontSize: 16, color: color.ink },
   send: { width: 36, height: 36, marginVertical: 6, borderRadius: 18, backgroundColor: color.green,
     alignItems: "center", justifyContent: "center" },
-  notice: { textAlign: "center", fontSize: 12, lineHeight: 16, color: color.muted, paddingHorizontal: 10 },
 });
