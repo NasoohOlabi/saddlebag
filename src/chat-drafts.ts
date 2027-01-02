@@ -5,6 +5,7 @@ import { today, money } from "./format.ts";
 import { chatModels, efforts, type Message } from "./agent.ts";
 import { localAnswer } from "./local-answers.ts";
 
+export const chatHistory = "assistant.history";
 export const pending = z.array(z.object({ id: z.string().min(1), entry }));
 const audio = z.string().regex(/^chat-[a-f0-9-]+\.wav$/);
 const outgoingMessage = z.object({

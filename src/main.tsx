@@ -313,7 +313,10 @@ function LedgerApp() {
         ListEmptyComponent={<Text style={ui.muted}>{transactions.length ? "No matching transactions." : "No transactions yet."}</Text>}
         renderItem={({ item }) => <TransactionItem row={item} onPress={() => setEdit({ kind: "transaction", record: item })} />} /> :
       <ScrollView key={tab} style={ui.fill} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {tab === "Overview" && <Overview entries={data} summary={summary} rows={transactions} onEdit={setEdit}
+        {tab === "Overview" && <Overview openDay={page ? undefined : day => {
+          setChatText("On " + day + ", I paid ");
+          setPage("Assistant");
+        }} entries={data} summary={summary} rows={transactions} onEdit={setEdit}
           viewTransactions={() => viewTransactions()} viewAccounts={() => setTab("Accounts")} />}
         {tab === "Accounts" && <Accounts summary={summary} entries={data} onEdit={setEdit} viewAccount={viewTransactions} />}
         {tab === "Gold" && <Gold summary={summary} entries={data} onEdit={setEdit} />}

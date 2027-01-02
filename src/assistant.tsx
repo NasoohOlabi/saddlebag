@@ -3,7 +3,7 @@ import { ChatModel } from "./ChatModel.tsx";
 import { chatColor as color } from "./chat-color.ts";
 import { begin, progress, startsReview, type Session } from "./recall.ts";
 import { randomUUID } from "expo-crypto";
-import { describe, localDrafts, matchingEntry, preferencesForSend, restoreChat, type Outgoing } from "./chat-drafts.ts";
+import { chatHistory as history, describe, localDrafts, matchingEntry, preferencesForSend, restoreChat, type Outgoing } from "./chat-drafts.ts";
 import * as Network from "expo-network";
 import { connectedRequest, OfflineError } from "./connection.ts";
 import { today } from "./format.ts";
@@ -20,13 +20,12 @@ import { parseScratch, ocrModelKey } from "./scratch-ai.ts";
 import { Editor } from "./editor.tsx";
 import { readPreferences } from "./preferences.ts";
 import type { EntryRecord } from "./ledger.ts";
-import { PaymentTimeline } from "./PaymentTimeline.tsx";
 import { DraftReview } from "./DraftReview.tsx";
 import { replyText } from "./reply-text.ts";
 import { ui } from "./ui.tsx";
 
 
-const history = "assistant.history";
+
 
 const prompts = [
   ["stats-chart-outline", "How much did I spend this month?"],
@@ -296,11 +295,6 @@ export function Assistant({ records, initialText, settings, save, back }: {
       {session && <Text selectable accessibilityLiveRegion="polite" style={[chat.question, { paddingTop: 10, borderTopWidth: 1, borderTopColor: color.line }]}>
         {progress(records, drafts, today(), session)}
       </Text>}
-      {session && <PaymentTimeline records={records} drafts={drafts} date={today()} last={session.lastPayment === undefined ? session.last : session.lastPayment}
-        busy={busy || capturing} select={day => {
-          changeText((text.trim() ? text.trimEnd() + "\n" : "") + "On " + day + ", I paid ");
-          input.current?.focus();
-        }} />}
       <DraftReview drafts={drafts} reviewing={reviewing} busy={busy}
         onToggle={() => setReviewing(!reviewing)} onEdit={setEditing}
         onDiscard={row => editChat([...messages, reviewMessage("discarded")], drafts.filter(d => d.id !== row.id))}

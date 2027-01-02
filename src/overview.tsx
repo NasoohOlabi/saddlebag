@@ -1,3 +1,7 @@
+import { lastPaymentDate } from "./payment-days.ts";
+import Storage from "expo-sqlite/kv-store";
+import { chatHistory, restoreChat } from "./chat-drafts.ts";
+import { PaymentTimeline } from "./PaymentTimeline.tsx";
 import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { cashFlowHistory, groupCashFlow, type FlowCurrency, type FlowTotal } from "./cash-flow.ts";
@@ -84,8 +88,21 @@ function CashFlow({ rows }: { rows: TransactionRow[] }) {
   </Section>;
 }
 
-export function Overview({ entries, summary, rows, onEdit, viewTransactions, viewAccounts }: {
+function OverviewPayments({ entries, openDay }: { entries: EntryRecord[]; openDay: (day: string) => void }) {
+  const date = today();
+  const chat = useMemo(() => {
+    try { return restoreChat(Storage.getItemSync(chatHistory), entries); }
+    catch { return undefined; }
+  }, [entries]);
+  const anchor = chat?.session?.lastPayment ?? lastPaymentDate(entries, date);
+  if (!anchor && !chat?.drafts.some(d => d.entry.kind === "transaction")) return null;
+  return <PaymentTimeline records={entries} drafts={chat?.drafts ?? []} date={date} last={anchor}
+    busy={!!chat?.outgoing} select={openDay} />;
+}
+
+export function Overview({ openDay, entries, summary, rows, onEdit, viewTransactions, viewAccounts }: {
   entries: EntryRecord[]; summary: Summary; rows: TransactionRow[]; onEdit: (request: EditRequest) => void;
+  openDay?: (day: string) => void;
   viewTransactions: () => void; viewAccounts: () => void;
 }) {
   return <>
@@ -100,6 +117,7 @@ export function Overview({ entries, summary, rows, onEdit, viewTransactions, vie
         </View>;
       })}
     </Pressable>
+    {openDay && <OverviewPayments entries={entries} openDay={openDay} />}
     <Pending entries={entries} onEdit={onEdit} />
     <CashFlow rows={rows} />
     <Section title="Recent transactions">
