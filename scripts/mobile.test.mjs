@@ -46,13 +46,13 @@ test("offline totals use saved cash flow, original denominations, estimates and 
     assert.match(content, /≈ \$21\.52/);
     assert.doesNotMatch(content, /793|777|900|PRIVATE|Pocket|23\.00/);
   }
-  assert.match(local("كم صرفت الشهر الماضي؟").content, /2026-12\n793\.00 SYP/);
+  assert.match(local("كم صرفت الشهر الماضي؟").content, /2026-12\n\*\*793\.00 SYP\*\*/);
   assert.match(localDrafts([user("Spending this month")], [], records).content, /No recorded expenses/);
   for (const prompt of ["Show my account balances", "أرصدة حساباتي"]) {
     const { content } = local(prompt);
     assert.match(content, /Pocket · 23\.00 old SYP · 2027-01-01/);
-    assert.match(content, /Bank · ≈ −\$21\.52/);
-    assert.match(content, /Pocket · -685\.77 SYP/);
+    assert.match(content, /Bank · ≈ \*\*−\$21\.52\*\*/);
+    assert.match(content, /Pocket · \*\*-685\.77 SYP\*\*/);
     assert.doesNotMatch(content, /PRIVATE/);
   }
   const gold = local("Compare my gold value with its cost").content;

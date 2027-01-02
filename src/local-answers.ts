@@ -22,13 +22,13 @@ export function localAnswer(prompt: string, records: EntryRecord[], date = today
     });
     return [
       label("Spending", "المصاريف") + " · " + month,
-      amounts.join(" + ") || label("No recorded expenses.", "لا توجد مصاريف مسجلة."),
+      amounts.map(amount => "**" + amount + "**").join(" + ") || label("No recorded expenses.", "لا توجد مصاريف مسجلة."),
       label("Excludes transfers and unsaved drafts.", "لا تشمل التحويلات والمسودات غير المحفوظة."),
     ].join("\n");
   }
   if (/^(show my (?:account )?balances|what are my (?:account )?balances|(?:اعرض |ورجيني )?(?:أ|ا)رصدة حساباتي|كم رصيدي)$/.test(question)) {
     const { book, balances } = summarize(records);
-    const rows = book.map(r => r.account + " · " + (r.includesEstimate ? "≈ " : "") + money(r.currency, r.amount));
+    const rows = book.map(r => r.account + " · " + (r.includesEstimate ? "≈ " : "") + "**" + money(r.currency, r.amount) + "**");
     const counts = balances.map(r => [r.account, money(r.currency, r.amount), r.date].join(" · "));
     const empty = label("None recorded.", "لا يوجد رصيد مسجل.");
     return [label("Ledger balances", "الأرصدة الدفترية"), rows.join("\n") || empty, "",

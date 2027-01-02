@@ -19,6 +19,7 @@ import { readPreferences } from "./preferences.ts";
 import type { EntryRecord } from "./ledger.ts";
 import { PaymentTimeline } from "./PaymentTimeline.tsx";
 import { DraftReview } from "./DraftReview.tsx";
+import { replyText } from "./reply-text.ts";
 import { color, ui } from "./ui.tsx";
 
 
@@ -263,7 +264,13 @@ export function Assistant({ records, initialText, settings, save, back }: {
         <View key={i} style={chat.reply}>
           <Ionicons name={m.local ? "phone-portrait-outline" : "sparkles"} size={17} color={color.green}
             accessibilityLabel={m.local ? "Calculated on this phone" : undefined} style={{ marginTop: 4 }} />
-          <Text selectable style={[chat.message, ui.fill]}>{m.content}</Text>
+          <Text selectable style={[chat.message, ui.fill]}>
+            {replyText(m.content).map((span, j) => <Text key={j} style={[
+              span.heading && chat.replyHeading,
+              span.emphasis === "bold" && chat.bold,
+              span.emphasis === "italic" && chat.italic,
+            ]}>{span.text}</Text>)}
+          </Text>
         </View>)}
       {busy && <View style={ui.row}><ActivityIndicator color={color.green} size="small" />
         <Text style={chat.question}>{waiting ? "Waiting for connection…" : reading ? "Reading photo…" : "Working…"}</Text></View>}
@@ -339,6 +346,9 @@ const chat = StyleSheet.create({
   reply: { ...ui.row, alignSelf: "flex-start", alignItems: "flex-start", backgroundColor: color.paper,
     borderWidth: 1, borderColor: color.mint, borderRadius: 16, padding: 14 },
   message: { color: color.ink, fontSize: 16, lineHeight: 24, fontVariant: ["tabular-nums"] },
+  replyHeading: { fontSize: 18, fontWeight: "700" },
+  bold: { fontWeight: "700" },
+  italic: { fontStyle: "italic" },
   footer: { paddingHorizontal: 12, paddingBottom: 10, paddingTop: 6, gap: 8 },
   tool: { width: 40, height: 48, alignItems: "center", justifyContent: "center" },
   composer: { flexDirection: "row", alignItems: "flex-end", borderRadius: 25, backgroundColor: color.paper,

@@ -267,7 +267,7 @@ test("recall stays conversational with pending drafts and speculative amounts", 
     const { body: { input } } = readUpload(opts);
     assert.match(input[0].content, /Pending drafts, not saved.*coffee/);
     assert.equal(input[1].role, "developer");
-    assert.match(input[1].content, /open-ended questions.*Never press for draft review.*never guesses/);
+    assert.match(input[1].content, /Always be concise.*Markdown.*bold.*open-ended questions.*Never press for draft review.*never guesses/);
     assert.deepEqual(input.slice(2), messages);
     return result({ type: "message", content: [{ type: "output_text", text: "Where did you go after coffee?" }] });
   }, undefined, pending);
