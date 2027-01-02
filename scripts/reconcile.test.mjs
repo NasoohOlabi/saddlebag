@@ -44,3 +44,32 @@ test("missing posted history stays unknown even with a pending transaction", () 
     [{ ...cash, count: 0, book: null, pending: -3, gap: null, estimated: false }]);
   assert.equal(reconcile([], drafts, date).last, undefined);
 });
+
+test("saving cash expenses preserves remaining gaps and discarding restores the original gaps", () => {
+  const syp = { ...cash, currency: "SYP" };
+  const wallet = { ...syp, account: "Wallet" };
+  const records = [
+    count("usd-count", 20), count("syp-count", 100, syp), count("wallet-count", 5, wallet),
+    tx("usd-book", 100), tx("syp-book", 600.25, { ...syp, amountEstimated: true }),
+  ];
+  const expenses = [
+    tx("usd-1", -10), tx("usd-2", -15), tx("usd-3", -5),
+    tx("syp-1", -40, syp), tx("syp-2", -60, syp),
+    tx("wallet-payment", -10, { account: wallet.account }),
+  ];
+  const usdRow = { ...cash, count: 20, book: 100, pending: 0, gap: 80, estimated: false };
+  const sypRow = { ...syp, count: 100, book: 600.25, pending: 0, gap: 500.25, estimated: true };
+  const walletRow = { ...wallet, count: 5, book: null, pending: 0, gap: null, estimated: false };
+
+  assert.deepEqual(reconcile(records, expenses, date).rows, [
+    { ...usdRow, pending: -30, gap: 50 },
+    { ...sypRow, pending: -100, gap: 400.25 },
+    walletRow,
+  ]);
+  assert.deepEqual(reconcile([...expenses, ...records], [], date).rows, [
+    { ...usdRow, book: 70, gap: 50 },
+    { ...sypRow, book: 500.25, gap: 400.25 },
+    walletRow,
+  ]);
+  assert.deepEqual(reconcile(records, [], date).rows, [usdRow, sypRow, walletRow]);
+});
