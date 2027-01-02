@@ -1,3 +1,4 @@
+import { sessionSchema } from "./recall.ts";
 import { z } from "zod";
 import { entry, transaction, type Entry, type EntryRecord } from "./ledger.ts";
 import { today, money } from "./format.ts";
@@ -30,7 +31,7 @@ export function restoreChat(raw: string | null, records: EntryRecord[]) {
   const messages: Message[] = Array.isArray(data) ? data : data.messages;
   if (!Array.isArray(messages)) throw new Error("Invalid chat");
   const outgoing = outgoingMessage.optional().parse(data.outgoing);
-  return { messages, outgoing, drafts: pending.parse(data.drafts ?? []).filter(d => !records.some(r => r.id === d.id)) };
+  return { session: sessionSchema.nullish().parse(data.session), messages, outgoing, drafts: pending.parse(data.drafts ?? []).filter(d => !records.some(r => r.id === d.id)) };
 }
 
 export function describe(value: Entry) {
@@ -47,7 +48,7 @@ export function quickExpense(text: string, date = today()) {
   if (/\b(maybe|perhaps|probably|possibly|might|could|would|guess|think|unsure|sure|roughly|about|around|approximately|or|if|did|was|remember|forgot|not|never)\b/i.test(normalized) ||
     /(^| )(يمكن|ممكن|تقريبا|حوالي|أظن|اظن|بظن|بتوقع|مو|مش|أو|او|لو|هل|نسيت)( |$)/.test(normalized)) return;
   const [, dollar, amount, prefix, description, suffix] = match;
-  if (/\b(transfer|exchange|income|received|salary|refund|yesterday|tomorrow|to|from|old|usd|syp|dollars?|eur|euros?|gbp)\b/i.test(description)) return;
+  if (/\b(cash|balance|left|remaining|have|transfer|exchange|income|received|salary|refund|yesterday|tomorrow|to|from|old|usd|syp|dollars?|eur|euros?|gbp)\b/i.test(description)) return;
   if (/(تحويل|حولت|حوالة|صرف عملة|تبديل|بدلت|قبضت|استلمت|دخل|راتب|أمس|امس|مبارح|غدا|بكرا|قديم|دولار|ليرة|ليرات|يورو|دينار|ريال)/.test(description)) return;
   if (/(^| )(من|إلى|الى|إلي|بيع|حول|ربح|وصلني|سحب|إيداع|ايداع|جديدة)( |$)/.test(description)) return;
   if ((prefix && suffix) || (dollar && /^(syp|ليرة|ليرات)$/i.test(prefix || suffix || ""))) return;
