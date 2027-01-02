@@ -16,7 +16,8 @@ import { parseScratch, ocrModelKey } from "./scratch-ai.ts";
 import { Editor } from "./editor.tsx";
 import { readPreferences } from "./preferences.ts";
 import type { EntryRecord } from "./ledger.ts";
-import { Button, color, ui } from "./ui.tsx";
+import { DraftReview } from "./DraftReview.tsx";
+import { color, ui } from "./ui.tsx";
 
 
 const history = "assistant.history";
@@ -250,22 +251,10 @@ export function Assistant({ records, initialText, settings, save, back }: {
         </View>)}
       {busy && <View style={ui.row}><ActivityIndicator color={color.green} size="small" />
         <Text style={chat.question}>{waiting ? "Waiting for connection…" : reading ? "Reading photo…" : "Working…"}</Text></View>}
-      {drafts.length > 0 && <View style={ui.section}>
-        <Button variant="secondary" label={`${reviewing ? "Hide drafts" : "Review drafts"} (${drafts.length})`}
-          onPress={() => setReviewing(!reviewing)} />
-        {reviewing && <>
-          {drafts.map(row => <View key={row.id}>
-            <Text style={ui.body}>{describe(row.entry)}</Text>
-            <View style={ui.wrap}>
-              <Button label="Edit" variant="secondary" disabled={busy} onPress={() => setEditing(row)} />
-              <Button label="Discard" variant="secondary" disabled={busy} onPress={() => {
-                editChat([...messages, reviewMessage("discarded")], drafts.filter(d => d.id !== row.id));
-              }} />
-            </View>
-          </View>)}
-          <Button label={`Save all (${drafts.length})`} disabled={busy} onPress={() => void commit()} />
-        </>}
-      </View>}
+      <DraftReview drafts={drafts} reviewing={reviewing} busy={busy}
+        onToggle={() => setReviewing(!reviewing)} onEdit={setEditing}
+        onDiscard={row => editChat([...messages, reviewMessage("discarded")], drafts.filter(d => d.id !== row.id))}
+        onSave={() => void commit()} />
     </ScrollView>
     <View style={chat.footer}>
       {!!error && <Text accessibilityLiveRegion="polite" style={ui.error}>{error}</Text>}
