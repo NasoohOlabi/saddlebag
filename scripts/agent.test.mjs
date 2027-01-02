@@ -429,7 +429,8 @@ test("receipt chat uses the same JSON Schema for batch and single drafts", async
     }), /rejected \(400\)/);
 });
 
-import { begin, progress, startsReview } from "../src/recall.ts";
+import { reconcile } from "../src/reconcile.ts";
+import { begin, startsReview } from "../src/recall.ts";
 
 test("current holdings start review and the original date survives payment approval and reopening", () => {
   assert.ok(startsReview("I currently have 300 USD and 10000 SYP"));
@@ -442,10 +443,12 @@ test("current holdings start review and the original date survives payment appro
   const session = begin(records, count.entry.date);
   const restored = restoreChat(JSON.stringify({ messages: [], session }), records);
   assert.deepEqual(restored.session, session);
-  const report = (saved, drafts) => progress(saved, drafts, "2027-01-03", restored.session);
-  assert.match(report(records, [count, payment]), /2026-12-27.*\n.*25.00 short.*pending/);
-  assert.match(report(records, [count]), /40.00 short/);
-  assert.match(report([...records, count, payment], []), /2026-12-27.*\n.*25.00 short/);
+  assert.equal(restored.session.last, "2026-12-27");
+  const report = (saved, drafts) => reconcile(saved, drafts, "2027-01-03", restored.session.since).rows[0];
+  assert.equal(report(records, [count, payment]).gap, 25);
+  assert.equal(report(records, [count, payment]).pending, -15);
+  assert.equal(report(records, [count]).gap, 40);
+  assert.equal(report([...records, count, payment], []).gap, 25);
 });
 
 test("reconciliation sends live gap data and forbids invented adjustments", async () => {

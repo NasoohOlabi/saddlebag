@@ -25,7 +25,7 @@ Under **Settings → Inference → Scratch OCR model**, tap **GPT-6 Luna** (defa
 
 Tap **Reconcile** or say “I currently have $300 in Cash USD.” A current cash-count draft also starts a review. The phone keeps the last transaction date from the start of the review. Describe payments you remember, including rough dates and accounts. Discuss uncertain ideas before drafting them.
 
-For each count, the phone compares posted transactions through that day plus pending transactions against cash on hand. “Short” means less cash than expected. “Extra” means more. Edit or discard a draft to recalculate. **Save all** posts the reviewed entries. **End review** leaves drafts intact. Counts alone never change book balances.
+Ask the Assistant how much remains unexplained. It compares posted transactions through each count date plus pending transactions against cash on hand. **Save all** posts the reviewed entries. **End review** leaves drafts intact. Counts alone never change book balances.
 
 ## Recurring payments
 
