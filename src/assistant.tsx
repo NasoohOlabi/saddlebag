@@ -17,6 +17,7 @@ import { parseScratch, ocrModelKey } from "./scratch-ai.ts";
 import { Editor } from "./editor.tsx";
 import { readPreferences } from "./preferences.ts";
 import type { EntryRecord } from "./ledger.ts";
+import { PaymentTimeline } from "./PaymentTimeline.tsx";
 import { DraftReview } from "./DraftReview.tsx";
 import { color, ui } from "./ui.tsx";
 
@@ -269,6 +270,11 @@ export function Assistant({ records, initialText, settings, save, back }: {
       {session && <Text selectable accessibilityLiveRegion="polite" style={[chat.question, { padding: 10, backgroundColor: color.mint, borderRadius: 12 }]}>
         {progress(records, drafts, today(), session)}
       </Text>}
+      {session && <PaymentTimeline records={records} drafts={drafts} date={today()} last={session.lastPayment === undefined ? session.last : session.lastPayment}
+        busy={busy || capturing} select={day => {
+          changeText((text.trim() ? text.trimEnd() + "\n" : "") + "On " + day + ", I paid ");
+          input.current?.focus();
+        }} />}
       <DraftReview drafts={drafts} reviewing={reviewing} busy={busy}
         onToggle={() => setReviewing(!reviewing)} onEdit={setEditing}
         onDiscard={row => editChat([...messages, reviewMessage("discarded")], drafts.filter(d => d.id !== row.id))}
