@@ -28,6 +28,14 @@ const records = [
 ].map((entry, i) => ({ entry, id: "PRIVATE_ID" + i }));
 const local = prompt => localDrafts([user(prompt)], records, []);
 
+test("Assistant sends internal line breaks and blank lines unchanged", async () => {
+  const prompt = "Compare these expenses:\nCoffee 3\n\nLunch 12";
+  await ask("key", [user(prompt)], records, signal(), async (_, options) => {
+    assert.equal(decode(options).input.at(-1).content, prompt);
+    return reply("OK");
+  });
+});
+
 test("offline totals use saved cash flow, original denominations, estimates and the right calendar month", () => {
   for (const prompt of ["How much did I spend this month?", "كم صرفت هذا الشهر؟", "قديش صرفت هالشهر"]) {
     const { content, entries, local: offline } = local(prompt);

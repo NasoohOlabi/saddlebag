@@ -285,7 +285,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
           placeholder="Message"
           placeholderTextColor={color.muted} selectionColor={color.mint} cursorColor={color.green} editable={!busy && !capturing}
           onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={chat.input}
-          multiline submitBehavior="submit" returnKeyType="send" onSubmitEditing={() => void send()} />
+          multiline submitBehavior="newline" scrollEnabled />
         <Pressable accessibilityRole="button" hitSlop={6} accessibilityLabel={busy ? "Stop" : "Send"} disabled={busy ? !active.current : !canSend}
           onPress={() => busy ? active.current?.abort() : void send()}
           style={[chat.send, !canSend && !busy && { backgroundColor: color.mint }]}>
