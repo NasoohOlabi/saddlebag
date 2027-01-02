@@ -3,11 +3,16 @@ import type { EntryRecord } from "./ledger.ts";
 import { reconcile } from "./reconcile.ts";
 import { money } from "./format.ts";
 
-export const sessionSchema = z.object({ since: z.iso.date(), last: z.iso.date().nullable() });
+export const sessionSchema = z.object({ since: z.iso.date(), last: z.iso.date().nullable(), lastPayment: z.iso.date().nullish() });
 export type Session = z.infer<typeof sessionSchema>;
 
 export function begin(records: EntryRecord[], date: string): Session {
-  return { since: date, last: reconcile(records, [], date).last?.date ?? null };
+  let lastPayment: string | null = null;
+  for (const { entry } of records) {
+    if (entry.kind === "transaction" && entry.category === "Expense" && entry.amount < 0 &&
+      entry.date <= date && (!lastPayment || entry.date > lastPayment)) lastPayment = entry.date;
+  }
+  return { since: date, lastPayment, last: reconcile(records, [], date).last?.date ?? null };
 }
 
 export function progress(records: EntryRecord[], drafts: EntryRecord[], date: string, session: Session) {
