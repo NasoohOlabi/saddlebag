@@ -25,7 +25,7 @@ test("a long multilingual base is bounded to the last 32 KiB and never truncates
   const next = [user(text.slice(-8000)), question];
   await ask(token, next, [], signal(), async (url, opts) => {
     const { data } = decode(url, opts, prev);
-    assert.deepEqual(data.input, next);
+    assert.deepEqual(data.input.slice(1), next);
     return answer();
   });
 });
@@ -154,8 +154,8 @@ test("stable chat omits templates, links bilingual history and keeps explanation
     first = bytes;
     assert.equal(data.profile, "chat");
     assert.equal(data.fast, true);
-    assert.deepEqual(data.input, [question]);
-    assert.ok(opts.body.byteLength < 280);
+    assert.deepEqual(data.input.slice(1), [question]);
+    assert.ok(opts.body.byteLength < 490);
     return answer({ "Saddlebag-Base": base });
   }, settings);
   const res = await ask(token, messages, [], signal(), async (url, opts) => {

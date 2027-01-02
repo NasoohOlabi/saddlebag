@@ -16,7 +16,8 @@ import { parseScratch, ocrModelKey } from "./scratch-ai.ts";
 import { Editor } from "./editor.tsx";
 import { readPreferences } from "./preferences.ts";
 import type { EntryRecord } from "./ledger.ts";
-import { Button, color, ui } from "./ui.tsx";
+import { DraftReview } from "./DraftReview.tsx";
+import { color, ui } from "./ui.tsx";
 
 
 const history = "assistant.history";
@@ -39,6 +40,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
   const outgoing = useRef(initial.outgoing);
   const [text, setText] = useState(initialText || initial.outgoing?.content || "");
   const [drafts, setDrafts] = useState(initial.drafts);
+  const [reviewing, setReviewing] = useState(false);
   const [editing, setEditing] = useState<EntryRecord>();
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState(false);
@@ -133,6 +135,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
     let message: Outgoing = { role: "user", content: prompt, date: today(), ...capture.media };
     if (message.photo && message.photo === outgoing.current?.photo) message.receipt = outgoing.current.receipt;
     let next = [...messages, message];
+    setReviewing(false);
     setMessages(next);
     setText("");
     try {
@@ -216,7 +219,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
     </View>
     <ScrollView ref={scroll} style={ui.fill} contentContainerStyle={chat.thread}
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-      onContentSizeChange={() => { if (messages.length) scroll.current?.scrollToEnd(); }}>
+      onContentSizeChange={() => { if (messages.length && !reviewing) scroll.current?.scrollToEnd(); }}>
       {!messages.length && <View style={chat.welcome}>
         <View style={chat.emblem}><Ionicons name="chatbubble-ellipses" size={24} color={color.green} /></View>
         <Text style={chat.headline}>How can I help?</Text>
@@ -248,19 +251,10 @@ export function Assistant({ records, initialText, settings, save, back }: {
         </View>)}
       {busy && <View style={ui.row}><ActivityIndicator color={color.green} size="small" />
         <Text style={chat.question}>{waiting ? "Waiting for connection…" : reading ? "Reading photo…" : "Working…"}</Text></View>}
-      {drafts.length > 0 && <View style={ui.section}>
-        <Text style={ui.label}>Review drafts ({drafts.length})</Text>
-        {drafts.map(row => <View key={row.id}>
-          <Text style={ui.body}>{describe(row.entry)}</Text>
-          <View style={ui.wrap}>
-            <Button label="Edit" variant="secondary" disabled={busy} onPress={() => setEditing(row)} />
-            <Button label="Discard" variant="secondary" disabled={busy} onPress={() => {
-              editChat([...messages, reviewMessage("discarded")], drafts.filter(d => d.id !== row.id));
-            }} />
-          </View>
-        </View>)}
-        <Button label={`Save all (${drafts.length})`} disabled={busy} onPress={() => void commit()} />
-      </View>}
+      <DraftReview drafts={drafts} reviewing={reviewing} busy={busy}
+        onToggle={() => setReviewing(!reviewing)} onEdit={setEditing}
+        onDiscard={row => editChat([...messages, reviewMessage("discarded")], drafts.filter(d => d.id !== row.id))}
+        onSave={() => void commit()} />
     </ScrollView>
     <View style={chat.footer}>
       {!!error && <Text accessibilityLiveRegion="polite" style={ui.error}>{error}</Text>}
@@ -280,7 +274,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
           placeholder="Message"
           placeholderTextColor={color.muted} selectionColor={color.mint} cursorColor={color.green} editable={!busy && !capturing}
           onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={chat.input}
-          multiline submitBehavior="submit" returnKeyType="send" onSubmitEditing={() => void send()} />
+          multiline submitBehavior="newline" scrollEnabled />
         <Pressable accessibilityRole="button" hitSlop={6} accessibilityLabel={busy ? "Stop" : "Send"} disabled={busy ? !active.current : !canSend}
           onPress={() => busy ? active.current?.abort() : void send()}
           style={[chat.send, !canSend && !busy && { backgroundColor: color.mint }]}>
