@@ -1,3 +1,6 @@
+import * as Clipboard from "expo-clipboard";
+import { ChatModel } from "./ChatModel.tsx";
+import { chatColor as color } from "./chat-color.ts";
 import { begin, progress, startsReview, type Session } from "./recall.ts";
 import { randomUUID } from "expo-crypto";
 import { describe, localDrafts, matchingEntry, preferencesForSend, restoreChat, type Outgoing } from "./chat-drafts.ts";
@@ -20,7 +23,7 @@ import type { EntryRecord } from "./ledger.ts";
 import { PaymentTimeline } from "./PaymentTimeline.tsx";
 import { DraftReview } from "./DraftReview.tsx";
 import { replyText } from "./reply-text.ts";
-import { color, ui } from "./ui.tsx";
+import { ui } from "./ui.tsx";
 
 
 const history = "assistant.history";
@@ -59,6 +62,12 @@ export function Assistant({ records, initialText, settings, save, back }: {
   const retry = useRef<{ key: string; token: string; records: EntryRecord[]; reads: LookupRetry } | undefined>(undefined);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const [copied, setCopied] = useState<Message>();
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(undefined), 1800);
+    return () => clearTimeout(timer);
+  }, [copied]);
   const [focused, setFocused] = useState(false);
 
   useEffect(() => () => active.current?.abort(), []);
@@ -212,8 +221,8 @@ export function Assistant({ records, initialText, settings, save, back }: {
   }
 
   return <KeyboardAvoidingView style={chat.screen} behavior="padding">
-  <SafeAreaView style={ui.fill}>
-    <StatusBar barStyle="dark-content" />
+  <SafeAreaView style={[ui.fill, { backgroundColor: color.header }]}>
+    <StatusBar barStyle="light-content" />
     <View style={chat.header}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back to ledger" onPress={back} style={chat.control}>
         <Ionicons name="arrow-back" size={23} color={color.ink} />
@@ -223,8 +232,8 @@ export function Assistant({ records, initialText, settings, save, back }: {
         onPress={() => {
           try { remember(messages, drafts, false, session ? null : begin(records, today())); }
           catch { setError("Could not update reconciliation mode."); }
-        }} style={{ minHeight: 44, paddingHorizontal: 10, borderRadius: 10, justifyContent: "center", backgroundColor: session ? color.green : color.mint }}>
-        <Text style={{ color: session ? color.paper : color.green, fontWeight: "600" }}>{session ? "End review" : "Reconcile"}</Text>
+        }} style={{ minHeight: 40, paddingHorizontal: 10, borderRadius: 12, justifyContent: "center", backgroundColor: session ? color.mint : color.surface }}>
+        <Text style={{ color: session ? color.green : color.ink, fontWeight: "500", fontSize: 13 }}>{session ? "End review" : "Reconcile"}</Text>
       </Pressable>
       {(!!messages.length || !!outgoing.current) && <Pressable accessibilityRole="button" accessibilityLabel="Clear chat" disabled={busy}
         onPress={clear} style={chat.control}>
@@ -234,7 +243,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
         <Ionicons name="settings-outline" size={22} color={busy || capturing ? color.line : color.ink} />
       </Pressable>
     </View>
-    <ScrollView ref={scroll} style={ui.fill} contentContainerStyle={chat.thread}
+    <ScrollView ref={scroll} style={[ui.fill, chat.conversation]} contentContainerStyle={chat.thread}
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       onContentSizeChange={() => { if ((messages.length || session) && !reviewing) scroll.current?.scrollToEnd(); }}>
       {!messages.length && !session && <View style={chat.welcome}>
@@ -258,23 +267,33 @@ export function Assistant({ records, initialText, settings, save, back }: {
       {messages.map((m, i) => m.role === "user" ?
         <View key={i} style={chat.bubble}>
           <Attachments media={m} />
-          <Text selectable style={[chat.message, { color: color.paper }]}>{m.content || "Photo"}</Text>
-          {m.receipt && <Text selectable numberOfLines={4} style={{ color: color.mint }}>{m.receipt}</Text>}
+          <Text selectable style={chat.message}>{m.content || "Photo"}</Text>
+          {m.receipt && <Text selectable numberOfLines={4} style={{ color: color.muted }}>{m.receipt}</Text>}
         </View> :
         <View key={i} style={chat.reply}>
-          <Ionicons name={m.local ? "phone-portrait-outline" : "sparkles"} size={17} color={color.green}
-            accessibilityLabel={m.local ? "Calculated on this phone" : undefined} style={{ marginTop: 4 }} />
-          <Text selectable style={[chat.message, ui.fill]}>
+          <Text selectable style={chat.message}>
             {replyText(m.content).map((span, j) => <Text key={j} style={[
               span.heading && chat.replyHeading,
               span.emphasis === "bold" && chat.bold,
               span.emphasis === "italic" && chat.italic,
             ]}>{span.text}</Text>)}
           </Text>
+          <View style={chat.actions}>
+            <Pressable hitSlop={8} accessibilityRole="button" accessibilityLabel="Copy reply"
+              onPress={async () => {
+                try {
+                  await Clipboard.setStringAsync(replyText(m.content).map(span => span.text).join(""));
+                  setCopied(m);
+                } catch { setError("Could not copy reply."); }
+              }}>
+              <Ionicons name={copied === m ? "checkmark" : "copy-outline"} size={16} color={copied === m ? color.green : color.muted} />
+            </Pressable>
+            {m.local && <Text style={chat.meta}>On device</Text>}
+          </View>
         </View>)}
       {busy && <View style={ui.row}><ActivityIndicator color={color.green} size="small" />
         <Text style={chat.question}>{waiting ? "Waiting for connection…" : reading ? "Reading photo…" : "Working…"}</Text></View>}
-      {session && <Text selectable accessibilityLiveRegion="polite" style={[chat.question, { padding: 10, backgroundColor: color.mint, borderRadius: 12 }]}>
+      {session && <Text selectable accessibilityLiveRegion="polite" style={[chat.question, { paddingTop: 10, borderTopWidth: 1, borderTopColor: color.line }]}>
         {progress(records, drafts, today(), session)}
       </Text>}
       {session && <PaymentTimeline records={records} drafts={drafts} date={today()} last={session.lastPayment === undefined ? session.last : session.lastPayment}
@@ -288,28 +307,29 @@ export function Assistant({ records, initialText, settings, save, back }: {
         onSave={() => void commit()} />
     </ScrollView>
     <View style={chat.footer}>
-      {!!error && <Text accessibilityLiveRegion="polite" style={ui.error}>{error}</Text>}
+      {!!error && <Text accessibilityLiveRegion="polite" style={[ui.error, {color: color.red}]}>{error}</Text>}
       {!busy && <Attachments media={capture.media} remove={removeAttachment} />}
-      {capture.listening && <Text style={ui.label} numberOfLines={2}>{capture.partial || "Listening..."}</Text>}
+      {capture.listening && <Text style={chat.question} numberOfLines={2}>{capture.partial || "Listening..."}</Text>}
       <View style={[chat.composer, focused && { borderColor: color.green }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="Attach photo" style={chat.tool}
           disabled={busy || capturing || !!capture.media.photo} onPress={capture.photo}>
-          <Ionicons name="camera-outline" size={23} color={busy || capturing || capture.media.photo ? color.line : color.green} />
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={capture.listening ? "Stop listening" : capture.media.audio ? "Continue dictating" : "Voice message"}
-          style={chat.tool} disabled={busy || capture.picking} onPress={capture.voice}>
-          <Ionicons name={capture.listening ? "stop-circle" : "mic-outline"} size={23}
-            color={busy || capture.picking ? color.line : color.green} />
+          <Ionicons name="add" size={26} color={busy || capturing || capture.media.photo ? color.muted : color.ink} />
         </Pressable>
         <TextInput ref={input} accessibilityLabel="Message" value={text} onChangeText={changeText} maxLength={2000}
-          placeholder="Message"
+          placeholder="Ask anything"
           placeholderTextColor={color.muted} selectionColor={color.mint} cursorColor={color.green} editable={!busy && !capturing}
           onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={chat.input}
           multiline submitBehavior="newline" scrollEnabled />
+        <ChatModel disabled={busy || capturing || !!outgoing.current} />
+        <Pressable accessibilityRole="button" accessibilityLabel={capture.listening ? "Stop listening" : capture.media.audio ? "Continue dictating" : "Voice message"}
+          style={chat.tool} disabled={busy || capture.picking} onPress={capture.voice}>
+          <Ionicons name={capture.listening ? "stop-circle" : "mic-outline"} size={23}
+            color={busy || capture.picking ? color.muted : color.ink} />
+        </Pressable>
         <Pressable accessibilityRole="button" hitSlop={6} accessibilityLabel={busy ? "Stop" : "Send"} disabled={busy ? !active.current : !canSend}
           onPress={() => busy ? active.current?.abort() : void send()}
-          style={[chat.send, !canSend && !busy && { backgroundColor: color.mint }]}>
-          <Ionicons name={busy ? "stop" : "arrow-up"} size={busy ? 18 : 24} color={canSend || busy ? color.paper : color.green} />
+          style={[chat.send, !canSend && !busy && { backgroundColor: "#454545" }]}>
+          <Ionicons name={busy ? "stop" : "arrow-up"} size={busy ? 16 : 20} color={canSend || busy ? color.paper : color.muted} />
         </Pressable>
       </View>
     </View>
@@ -325,9 +345,10 @@ export function Assistant({ records, initialText, settings, save, back }: {
 
 const chat = StyleSheet.create({
   screen: { ...StyleSheet.absoluteFill, backgroundColor: color.background },
-  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 8, height: 56, gap: 4 },
-  control: { height: 48, width: 48, alignItems: "center", justifyContent: "center" },
-  title: { fontSize: 21, fontWeight: "700", color: color.ink, letterSpacing: -0.5 },
+  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 8, height: 60, gap: 4 },
+  control: { height: 40, width: 40, borderRadius: 20, backgroundColor: color.surface, alignItems: "center", justifyContent: "center" },
+  title: { marginLeft: 5, fontSize: 19, fontWeight: "500", color: color.ink, letterSpacing: -0.5 },
+  conversation: { backgroundColor: color.background, borderTopLeftRadius: 24, borderTopRightRadius: 24 },
   thread: { flexGrow: 1, padding: 16, gap: 12 },
   welcome: { alignItems: "center", paddingTop: 16 },
   emblem: { width: 48, height: 48, borderRadius: 24, backgroundColor: color.mint, alignItems: "center",
@@ -337,23 +358,24 @@ const chat = StyleSheet.create({
   prompts: { width: "100%", maxWidth: 440, gap: 10 },
   prompt: { ...ui.row, backgroundColor: color.paper, paddingHorizontal: 15, borderWidth: 1,
     borderColor: color.mint, minHeight: 55, paddingVertical: 13, borderRadius: 16 },
-  question: { ...ui.body, fontWeight: "500" },
+  question: { color: color.ink, fontSize: 14, lineHeight: 20 },
   primary: { ...ui.row, justifyContent: "center", minHeight: 48, backgroundColor: color.green, paddingHorizontal: 20, borderRadius: 24 },
   action: { fontSize: 15, fontWeight: "700", color: color.paper },
   secondary: { justifyContent: "center", paddingHorizontal: 14, minHeight: 48 },
-  bubble: { maxWidth: "80%", alignSelf: "flex-end", backgroundColor: color.green, borderRadius: 16,
-    borderBottomEndRadius: 4, paddingVertical: 10, paddingHorizontal: 12 },
-  reply: { ...ui.row, alignSelf: "flex-start", alignItems: "flex-start", backgroundColor: color.paper,
-    borderWidth: 1, borderColor: color.mint, borderRadius: 16, padding: 14 },
-  message: { color: color.ink, fontSize: 16, lineHeight: 24, fontVariant: ["tabular-nums"] },
+  bubble: { maxWidth: "88%", alignSelf: "flex-end", backgroundColor: color.paper,
+    borderRadius: 20, paddingVertical: 9, paddingHorizontal: 14 },
+  reply: { width: "100%", gap: 5 },
+  actions: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 32, paddingHorizontal: 6 },
+  meta: { color: color.muted, fontSize: 12 },
+  message: { color: color.ink, fontSize: 16, lineHeight: 21, fontVariant: ["tabular-nums"] },
   replyHeading: { fontSize: 18, fontWeight: "700" },
   bold: { fontWeight: "700" },
   italic: { fontStyle: "italic" },
-  footer: { paddingHorizontal: 12, paddingBottom: 10, paddingTop: 6, gap: 8 },
+  footer: { backgroundColor: color.background, paddingHorizontal: 12, paddingBottom: 10, paddingTop: 6, gap: 8 },
   tool: { width: 40, height: 48, alignItems: "center", justifyContent: "center" },
-  composer: { flexDirection: "row", alignItems: "flex-end", borderRadius: 25, backgroundColor: color.paper,
-    paddingRight: 6, paddingLeft: 4, gap: 3, borderWidth: 1, borderColor: color.mint, elevation: 2 },
+  composer: { flexDirection: "row", alignItems: "flex-end", borderRadius: 25, backgroundColor: color.surface,
+    paddingRight: 6, paddingLeft: 4, gap: 3, borderWidth: 1, borderColor: color.surface },
   input: { flex: 1, minHeight: 48, maxHeight: 108, padding: 0, paddingVertical: 11, fontSize: 16, color: color.ink },
-  send: { width: 36, height: 36, marginVertical: 6, borderRadius: 18, backgroundColor: color.green,
+  send: { width: 32, height: 32, marginVertical: 8, borderRadius: 18, backgroundColor: color.green,
     alignItems: "center", justifyContent: "center" },
 });

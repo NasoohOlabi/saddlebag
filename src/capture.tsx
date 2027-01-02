@@ -52,15 +52,15 @@ export const Attachments = memo(function Attachments({ media, remove }: { media:
   return <View style={ui.wrap}>
     {photo && <Image accessibilityLabel="Attached photo" source={{ uri: photo.uri }}
       style={{ width: remove ? 64 : 180, height: remove ? 64 : 130, borderRadius: 10 }} resizeMode="contain" />}
-    {!!media.photo && !photo && <Text style={ui.muted}>Photo unavailable</Text>}
-    {remove && media.photo && <Pressable onPress={() => remove("photo")}><Text style={ui.label}>Remove photo</Text></Pressable>}
+    {!!media.photo && !photo && <Text style={[ui.muted, {color: "#bbb"}]}>Photo unavailable</Text>}
+    {remove && media.photo && <Pressable onPress={() => remove("photo")}><Text style={[ui.label, {color: "#eee"}]}>Remove photo</Text></Pressable>}
     {audio.length > 0 && <ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 6 }}>
       {audio.map(name => {
         const file = cached(name);
         return file && <Playback key={name} uri={file.uri} />;
       })}
     </ScrollView>}
-    {remove && media.audio && <Pressable onPress={() => remove("audio")}><Text style={ui.label}>{audio.length > 1 ? "Remove all audio" : "Remove audio"}</Text></Pressable>}
+    {remove && media.audio && <Pressable onPress={() => remove("audio")}><Text style={[ui.label, {color: "#eee"}]}>{audio.length > 1 ? "Remove all audio" : "Remove audio"}</Text></Pressable>}
   </View>;
 });
 

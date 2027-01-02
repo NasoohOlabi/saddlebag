@@ -1,11 +1,12 @@
+import { chatColor as color } from "./chat-color.ts";
 ﻿import Ionicons from "@expo/vector-icons/Ionicons";
 import Storage from "expo-sqlite/kv-store";
 import { useState } from "react";
-import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from "react-native";
+import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { chatModels } from "./agent.ts";
 import { modelKey, readPreferences } from "./preferences.ts";
-import { color, ui } from "./ui.tsx";
+import { ui } from "./ui.tsx";
 
 type Model = typeof chatModels[number];
 const names: Record<Model, string> = {
@@ -14,11 +15,11 @@ const names: Record<Model, string> = {
 };
 
 export function ChatModel({ disabled }: { disabled: boolean }) {
-  const dark = useColorScheme() === "dark";
+
   const insets = useSafeAreaInsets();
-  const ink = dark ? color.white : color.ink;
-  const accent = dark ? "#93e6c3" : color.green;
-  const surface = dark ? "#242424" : color.paper;
+  const ink = color.ink;
+  const accent = color.green;
+  const surface = color.surface;
   const [selected, setSelected] = useState(() => readPreferences().model);
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -37,7 +38,7 @@ export function ChatModel({ disabled }: { disabled: boolean }) {
       accessibilityState={{ disabled, expanded: open }} disabled={disabled}
       onPress={() => { Keyboard.dismiss(); setFailed(false); setOpen(true); }}
       style={({ pressed }) => [styles.trigger, (pressed || disabled) && styles.dim]}>
-      <Text style={[ui.label, { color: ink }]}>{names[selected]}</Text>
+      <Text style={[ui.label, { color: ink, fontSize: 13 }]}>{names[selected]}</Text>
       <Ionicons name="chevron-down" size={14} color={ink} />
     </Pressable>
     <Modal visible={open && !disabled} transparent animationType="slide" onRequestClose={close}>
@@ -45,20 +46,20 @@ export function ChatModel({ disabled }: { disabled: boolean }) {
         <Pressable accessibilityRole="button" accessibilityLabel="Close model picker"
           style={StyleSheet.absoluteFill} onPress={close} />
         <View style={[styles.sheet, { backgroundColor: surface, paddingBottom: insets.bottom + 12 }]}>
-          <View style={[styles.handle, { backgroundColor: dark ? "#606060" : color.line }]} />
+          <View style={[styles.handle, { backgroundColor: color.muted }]} />
           <Text accessibilityRole="header" style={[ui.title, styles.title, { color: ink }]}>Chat model</Text>
           <ScrollView accessibilityRole="radiogroup" accessibilityLabel="Chat model">
             {chatModels.map(id => {
               const checked = selected === id;
               return <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked }}
                 onPress={() => choose(id)} style={({ pressed }) => [ui.between, styles.option,
-                  checked && { backgroundColor: dark ? "#243d34" : color.mint }, pressed && styles.dim]}>
+                  checked && { backgroundColor: color.mint }, pressed && styles.dim]}>
                 <Text style={[styles.name, { color: checked ? accent : ink }]}>{names[id]}</Text>
                 {checked && <Ionicons name="checkmark" size={22} color={accent} />}
               </Pressable>;
             })}
           </ScrollView>
-          {failed && <Text accessibilityRole="alert" style={{ color: dark ? "#ffaaa4" : color.red }}>
+          {failed && <Text accessibilityRole="alert" style={{ color: color.red }}>
             Couldn’t save the model. Try again.
           </Text>}
         </View>
