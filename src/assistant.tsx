@@ -1,3 +1,4 @@
+import { begin, progress, startsReview, type Session } from "./recall.ts";
 import { randomUUID } from "expo-crypto";
 import { describe, localDrafts, matchingEntry, preferencesForSend, restoreChat, type Outgoing } from "./chat-drafts.ts";
 import * as Network from "expo-network";
@@ -33,13 +34,16 @@ export function Assistant({ records, initialText, settings, save, back }: {
 }) {
   const [initial] = useState(() => {
     try { return { ...restoreChat(Storage.getItemSync(history), records), error: "" }; }
-    catch { return { messages: [], drafts: [], outgoing: undefined, error: "Could not load chat. Reopen the assistant." }; }
+    catch { return { session: null, messages: [], drafts: [], outgoing: undefined, error: "Could not load chat. Reopen the assistant." }; }
   });
   const [messages, setMessages] = useState(initial.messages);
   const ready = useSignedIn();
   const outgoing = useRef(initial.outgoing);
   const [text, setText] = useState(initialText || initial.outgoing?.content || "");
   const [drafts, setDrafts] = useState(initial.drafts);
+  const [session, setSession] = useState<Session | null>(() => initial.session === undefined &&
+    initial.drafts.some(d => d.entry.kind === "balance" && d.entry.date === today())
+    ? begin(records, today()) : initial.session ?? null);
   const [reviewing, setReviewing] = useState(false);
   const [editing, setEditing] = useState<EntryRecord>();
   const [busy, setBusy] = useState(false);
@@ -57,19 +61,20 @@ export function Assistant({ records, initialText, settings, save, back }: {
 
   useEffect(() => () => active.current?.abort(), []);
 
-  function persist(recent: Message[], rows: EntryRecord[], attempt?: Outgoing) {
+  function persist(recent: Message[], rows: EntryRecord[], attempt?: Outgoing, mode = session) {
     try {
-      if (recent.length || rows.length || attempt)
-        Storage.setItemSync(history, JSON.stringify({ messages: recent, drafts: rows, outgoing: attempt }));
+      if (recent.length || rows.length || attempt || mode)
+        Storage.setItemSync(history, JSON.stringify({ messages: recent, drafts: rows, outgoing: attempt, session: mode }));
       else Storage.removeItemSync(history);
       outgoing.current = attempt;
     } catch { throw new ChatError("Could not update chat history on this phone."); }
   }
 
-  function remember(next: Message[], rows = drafts, finish = false) {
+  function remember(next: Message[], rows = drafts, finish = false, mode = session) {
     const recent = next.slice(-40);
     retry.current = undefined;
-    persist(recent, rows, finish ? undefined : outgoing.current);
+    persist(recent, rows, finish ? undefined : outgoing.current, mode);
+    setSession(mode);
     setMessages(recent);
     setDrafts(rows);
     for (const old of messages) if (!recent.includes(old)) forgetMedia(old);
@@ -139,7 +144,8 @@ export function Assistant({ records, initialText, settings, save, back }: {
     setMessages(next);
     setText("");
     try {
-      let result = localDrafts(next, records, drafts);
+      const review = session ?? (startsReview(prompt) ? begin(records, today()) : null);
+      let result = review ? undefined : localDrafts(next, records, drafts);
       if (!result) {
         // A single atomic snapshot owns the pending message until its answer
         // and any *unapproved* drafts replace it. Reopening never auto-sends.
@@ -161,10 +167,10 @@ export function Assistant({ records, initialText, settings, save, back }: {
           setMessages(next);
           setReading(false);
         }
-        const key = JSON.stringify([message, preferences]);
+        const key = JSON.stringify([message, preferences, review]);
         if (retry.current?.key !== key || retry.current.token !== token || retry.current.records !== records)
           retry.current = { key, token, records, reads: { calls: [] } };
-        const reply = await ask(token, next, records, controller.signal, request, preferences, drafts, retry.current.reads);
+        const reply = await ask(token, next, records, controller.signal, request, preferences, drafts, retry.current.reads, review ?? undefined);
         result = { content: reply.content, entries: reply.entries ?? [] };
       }
       if (controller.signal.aborted) throw new Error("Cancelled");
@@ -175,7 +181,9 @@ export function Assistant({ records, initialText, settings, save, back }: {
         else rows.push({ id: randomUUID(), entry });
       }
       const content = skipped.length ? "Already recorded or pending:\n" + skipped.join("\n") : result.content;
-      remember([...next, { role: "assistant", content, local: result.local }], rows, true);
+      const mode = review ?? (result.entries.some(e => e.kind === "balance" && e.date === today())
+        ? begin(records, today()) : null);
+      remember([...next, { role: "assistant", content, local: result.local }], rows, true, mode);
       capture.sent();
     } catch (e) {
       setMessages(messages);
@@ -192,7 +200,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
       { text: "Cancel" }, { text: "Clear", onPress: () => {
         try {
           const pending = outgoing.current;
-          remember([], [], true);
+          remember([], [], true, null);
           forgetChatBase();
           if (pending) { forgetMedia(capture.media); capture.sent(); setText(""); }
           setError("");
@@ -209,6 +217,13 @@ export function Assistant({ records, initialText, settings, save, back }: {
         <Ionicons name="arrow-back" size={23} color={color.ink} />
       </Pressable>
       <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={[chat.title, ui.fill]}>Assistant</Text>
+      <Pressable accessibilityRole="button" accessibilityState={{ selected: !!session }} disabled={busy || !!initial.error}
+        onPress={() => {
+          try { remember(messages, drafts, false, session ? null : begin(records, today())); }
+          catch { setError("Could not update reconciliation mode."); }
+        }} style={{ minHeight: 44, paddingHorizontal: 10, borderRadius: 10, justifyContent: "center", backgroundColor: session ? color.green : color.mint }}>
+        <Text style={{ color: session ? color.paper : color.green, fontWeight: "600" }}>{session ? "End review" : "Reconcile"}</Text>
+      </Pressable>
       {(!!messages.length || !!outgoing.current) && <Pressable accessibilityRole="button" accessibilityLabel="Clear chat" disabled={busy}
         onPress={clear} style={chat.control}>
         <Ionicons name="trash-outline" size={20} color={busy ? color.line : color.muted} />
@@ -219,8 +234,8 @@ export function Assistant({ records, initialText, settings, save, back }: {
     </View>
     <ScrollView ref={scroll} style={ui.fill} contentContainerStyle={chat.thread}
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-      onContentSizeChange={() => { if (messages.length && !reviewing) scroll.current?.scrollToEnd(); }}>
-      {!messages.length && <View style={chat.welcome}>
+      onContentSizeChange={() => { if ((messages.length || session) && !reviewing) scroll.current?.scrollToEnd(); }}>
+      {!messages.length && !session && <View style={chat.welcome}>
         <View style={chat.emblem}><Ionicons name="chatbubble-ellipses" size={24} color={color.green} /></View>
         <Text style={chat.headline}>How can I help?</Text>
         <Text style={chat.intro}>These questions and simple expense drafts work offline.</Text>
@@ -251,6 +266,9 @@ export function Assistant({ records, initialText, settings, save, back }: {
         </View>)}
       {busy && <View style={ui.row}><ActivityIndicator color={color.green} size="small" />
         <Text style={chat.question}>{waiting ? "Waiting for connection…" : reading ? "Reading photo…" : "Working…"}</Text></View>}
+      {session && <Text selectable accessibilityLiveRegion="polite" style={[chat.question, { padding: 10, backgroundColor: color.mint, borderRadius: 12 }]}>
+        {progress(records, drafts, today(), session)}
+      </Text>}
       <DraftReview drafts={drafts} reviewing={reviewing} busy={busy}
         onToggle={() => setReviewing(!reviewing)} onEdit={setEditing}
         onDiscard={row => editChat([...messages, reviewMessage("discarded")], drafts.filter(d => d.id !== row.id))}

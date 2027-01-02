@@ -21,6 +21,12 @@ Under **Settings → Inference → Scratch OCR model**, tap **GPT-6 Luna** (defa
 
 **Parse with AI** asks before sending the selected note, its capture date and time, handwriting and image through Kestrel to OpenAI. API charges apply. Edit the transcription directly and tap **Save changes** or Back. Editing clears the proposed transaction. **Draft from transcription** sends only the corrected text and capture timestamp through Kestrel to OpenAI. **Parse with AI** replaces the transcription from the original inputs. Changes to a posted note leave the ledger untouched. Missing dates default to the capture date. Fill in missing details and check the amount, currency and date before saving. A note can post one transaction. Deleting a note leaves posted entries intact.
 
+## Reconcile spending in Assistant
+
+Tap **Reconcile** or say “I currently have $300 in Cash USD.” A current cash-count draft also starts a review. The phone keeps the last transaction date from the start of the review. Describe payments you remember, including rough dates and accounts. Discuss uncertain ideas before drafting them.
+
+For each count, the phone compares posted transactions through that day plus pending transactions against cash on hand. “Short” means less cash than expected. “Extra” means more. Edit or discard a draft to recalculate. **Save all** posts the reviewed entries. **End review** leaves drafts intact. Counts alone never change book balances.
+
 ## Recurring payments
 
 Open **Transactions > Recurring payments** to add, edit or delete a schedule. Enter a positive cost. Leave unknown dates blank. The monthly budget groups costs by currency, counts a 30-day renewal once per month and divides annual costs by 12. Chat can look up these schedules, including last paid and next due, and draft new ones for review.

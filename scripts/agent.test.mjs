@@ -428,3 +428,34 @@ test("receipt chat uses the same JSON Schema for batch and single drafts", async
       return new Response(null, { status: 400 });
     }), /rejected \(400\)/);
 });
+
+import { begin, progress, startsReview } from "../src/recall.ts";
+
+test("current holdings start review and the original date survives payment approval and reopening", () => {
+  assert.ok(startsReview("I currently have 300 USD and 10000 SYP"));
+  assert.ok(startsReview("معي ٣٠٠ دولار"));
+  assert.equal(startsReview("I have 3 receipts"), false);
+  assert.equal(quickExpense("300 USD cash"), undefined);
+  const records = [{ id: "opening", entry: { ...quickExpense("$100 cashbox", "2026-12-27"), amount: 100, category: "Income" } }];
+  const count = { id: "count", entry: { kind: "balance", date: "2027-01-02", account: "Cash USD", amount: 60, currency: "USD" } };
+  const payment = { id: "payment", entry: quickExpense("$15 lunch", "2026-12-30") };
+  const session = begin(records, count.entry.date);
+  const restored = restoreChat(JSON.stringify({ messages: [], session }), records);
+  assert.deepEqual(restored.session, session);
+  const report = (saved, drafts) => progress(saved, drafts, "2027-01-03", restored.session);
+  assert.match(report(records, [count, payment]), /2026-12-27.*\n.*25.00 short.*pending/);
+  assert.match(report(records, [count]), /40.00 short/);
+  assert.match(report([...records, count, payment], []), /2026-12-27.*\n.*25.00 short/);
+});
+
+test("reconciliation sends live gap data and forbids invented adjustments", async () => {
+  const opening = { ...quickExpense("$100 sale", "2025-01-01"), category: "Income", amount: 100 };
+  const records = [{ id: "a", entry: opening }];
+  const drafts = [{ id: "b", entry: { kind: "balance", date: "2025-01-02", account: "Cash USD", currency: "USD", amount: 50 } }];
+  await assert.rejects(ask("key", [{ role: "user", content: "Maybe groceries?" }], records, new AbortController().signal,
+    async (_, opts) => {
+      const { body: { input } } = readUpload(opts);
+      assert.match(input[1].content, /Reconciliation mode.*2025-01-01.*what-ifs.*"gap":50/);
+      return result({ type: "function_call", name: "draft", call_id: "a", arguments: JSON.stringify({ entry: { ...opening, category: "Adjustment" } }) });
+    }, undefined, drafts, undefined, begin(records, "2025-01-02")), /No adjustment/);
+});
