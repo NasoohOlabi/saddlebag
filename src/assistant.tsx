@@ -12,7 +12,7 @@ import { useSignedIn } from "./sign-in.ts";
 import Storage from "expo-sqlite/kv-store";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
+import { type NativeScrollEvent, type NativeSyntheticEvent, ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ask, ChatError, reviewMessage, type LookupRetry, type Message } from "./agent.ts";
 import { Attachments, forgetMedia, readPhoto, useCapture, type Media } from "./capture.tsx";
@@ -60,6 +60,15 @@ export function Assistant({ records, initialText, settings, save, back }: {
   const saving = useRef(false);
   const retry = useRef<{ key: string; token: string; records: EntryRecord[]; reads: LookupRetry } | undefined>(undefined);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const following = useRef(true);
+  // Only user scrolling changes intent. Keyboard resizes also emit scroll events.
+  function rememberPosition({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) {
+    following.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height <= 48;
+  }
+  function followLatest() {
+    if (following.current && !reviewing && (messages.length || session))
+      scroll.current?.scrollToEnd({ animated: false });
+  }
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const [copied, setCopied] = useState<Message>();
   useEffect(() => {
@@ -146,6 +155,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
     active.current = controller;
     setError("");
     setBusy(true);
+    following.current = true;
     Keyboard.dismiss();
     let message: Outgoing = { role: "user", content: prompt, date: today(), ...capture.media };
     if (message.photo && message.photo === outgoing.current?.photo) message.receipt = outgoing.current.receipt;
@@ -244,7 +254,8 @@ export function Assistant({ records, initialText, settings, save, back }: {
     </View>
     <ScrollView ref={scroll} style={[ui.fill, chat.conversation]} contentContainerStyle={chat.thread}
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-      onContentSizeChange={() => { if ((messages.length || session) && !reviewing) scroll.current?.scrollToEnd(); }}>
+      onScrollEndDrag={rememberPosition} onMomentumScrollEnd={rememberPosition}
+      onLayout={followLatest} onContentSizeChange={followLatest}>
       {!messages.length && !session && <View style={chat.welcome}>
         <View style={chat.emblem}><Ionicons name="chatbubble-ellipses" size={24} color={color.green} /></View>
         <Text style={chat.headline}>How can I help?</Text>
@@ -293,7 +304,7 @@ export function Assistant({ records, initialText, settings, save, back }: {
       {busy && <View style={ui.row}><ActivityIndicator color={color.green} size="small" />
         <Text style={chat.question}>{waiting ? "Waiting for connection…" : reading ? "Reading photo…" : "Working…"}</Text></View>}
       <DraftReview drafts={drafts} reviewing={reviewing} busy={busy}
-        onToggle={() => setReviewing(!reviewing)} onEdit={setEditing}
+        onToggle={() => { following.current = true; setReviewing(!reviewing); }} onEdit={setEditing}
         onDiscard={row => editChat([...messages, reviewMessage("discarded")], drafts.filter(d => d.id !== row.id))}
         onSave={() => void commit()} />
     </ScrollView>
