@@ -1,16 +1,15 @@
-import { chatColor as color } from "./chat-color.ts";
-﻿import { useState } from "react";
+import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import type { EntryRecord } from "./ledger.ts";
 import { paymentDays } from "./payment-days.ts";
-import { ui } from "./ui.tsx";
+import { color, ui } from "./ui.tsx";
 
 const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const states = {
   logged: ["checkmark", color.green, color.mint, "Saved"],
-  pending: ["time-outline", "#ffcb80", "#3d2c19", "Draft"],
-  missing: ["alert", color.red, "#39201f", "No payment logged"],
+  pending: ["time-outline", "#82500e", "#fff0d4", "Draft"],
+  missing: ["alert", color.red, "#f6e5e1", "No payment logged"],
 } as const;
 
 export function PaymentTimeline({ records, drafts, date, last, select, busy }: {
@@ -21,9 +20,9 @@ export function PaymentTimeline({ records, drafts, date, last, select, busy }: {
   const { days, missing } = paymentDays(records, drafts, date, last);
   const end = Math.max(7, days.length - offset);
   const week = days.slice(end - 7, end);
-  return <View style={styles.panel}>
+  return <View style={ui.section}>
     <View style={ui.row}>
-      <Text style={[ui.fill, styles.title, !!missing && { color: color.red }]}>
+      <Text accessibilityRole="header" style={[ui.fill, ui.title, !!missing && { color: color.red }]}>
         {missing ? missing + (missing === 1 ? " day" : " days") + " without a payment logged" : "Payment history"}
       </Text>
       {days.length > 7 && ([-1, 1] as const).map(direction => {
@@ -49,15 +48,12 @@ export function PaymentTimeline({ records, drafts, date, last, select, busy }: {
         </Pressable>;
       })}
     </View>
-    <Text style={styles.hint}>{missing >= 3 ? "Spent nothing, or logged nothing? Tap a red day and log one payment." :
+    <Text style={ui.muted}>{missing >= 3 ? "Spent nothing, or logged nothing? Tap a red day and log one payment." :
       missing ? "Tap a red day. What did you pay for?" : "Tap a day to add another payment."}</Text>
   </View>;
 }
 
 const styles = StyleSheet.create({
-  panel: { backgroundColor: color.background, paddingVertical: 6, borderRadius: 12, gap: 7 },
-  title: { fontSize: 15, fontWeight: "700", color: color.ink },
   arrow: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
-  day: { flex: 1, alignItems: "center", justifyContent: "center", borderRadius: 9, paddingVertical: 5 },
-  hint: { fontSize: 13, color: color.muted },
+  day: { flex: 1, alignItems: "center", justifyContent: "center", borderRadius: 9, paddingVertical: 8, gap: 2 },
 });
